@@ -11,9 +11,8 @@ public sealed class AppSettings
 
 public static class SettingsStore
 {
-    private static readonly string SettingsDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "UVR Studio");
+    // Portable: keep settings next to the executable, like the model folder.
+    private static readonly string SettingsDir = AppContext.BaseDirectory;
 
     private static readonly string SettingsPath = Path.Combine(SettingsDir, "settings.json");
 

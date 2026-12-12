@@ -29,6 +29,7 @@ native/publish/
 /UVR Studio.exe
 /output/
 /*.log
+/settings.json
 *.user
 
 # Concept screenshots can be regenerated; curated copies live in docs/screenshots
