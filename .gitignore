@@ -1,0 +1,35 @@
+# Python / prototype environment
+.venv-ui/
+__pycache__/
+*.py[cod]
+*.pyd
+app_ui/
+run_ui.py
+run_ui.bat
+__version__.py
+
+# Upstream UVR Python clone (reference only, not part of this native project)
+/UVR.py
+/separate.py
+/demucs/
+/lib_v5/
+/gui_data/
+/models/
+/requirements.txt
+/install_packages.sh
+
+# Native build artifacts and local models/outputs
+native/**/bin/
+native/**/obj/
+native/models/*.onnx
+native/out*/
+native/**/uvr-wpf.log
+native/publish/
+/dist/
+/UVR Studio.exe
+/output/
+/*.log
+*.user
+
+# Concept screenshots can be regenerated; curated copies live in docs/screenshots
+design/uvr-studio/qt-shots/*.png
