@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private string? _argManagerShot;
     private string? _argSettingsShot;
     private string? _argDownload;
+    private int? _argShotDelay;
     private bool _argAuto;
     private bool _argSample;
     private bool _argVocalsOnly;
@@ -75,6 +76,9 @@ public partial class MainWindow : Window
                     break;
                 case "--auto":
                     _argAuto = true;
+                    break;
+                case "--shot-delay" when i + 1 < args.Length:
+                    if (int.TryParse(args[++i], out var delay)) _argShotDelay = delay;
                     break;
                 case "--sample":
                     _argSample = true;
@@ -184,7 +188,7 @@ public partial class MainWindow : Window
 
         if (!string.IsNullOrWhiteSpace(_argShot))
         {
-            await Task.Delay(_argAuto ? 400 : 1200);
+            await Task.Delay(_argShotDelay ?? (_argAuto ? 400 : 1200));
             CaptureScreenshot(_argShot);
             Close();
         }
@@ -327,7 +331,9 @@ public partial class MainWindow : Window
     {
         try
         {
+            Log("update check start");
             var latest = await UpdateService.GetLatestAsync();
+            Log($"update check result: {latest}");
             if (latest is not { } release) return;
             if (!Version.TryParse(release.Tag.TrimStart('v', 'V'), out var latestVersion)) return;
             if (!Version.TryParse(AppInfo.Version, out var currentVersion)) return;
@@ -337,9 +343,9 @@ public partial class MainWindow : Window
             UpdateButton.Tag = release.Url;
             UpdateBanner.Visibility = Visibility.Visible;
         }
-        catch
+        catch (Exception ex)
         {
-            // Network/API failures are non-fatal.
+            Log("update check error: " + ex);
         }
     }
 
