@@ -78,6 +78,20 @@ public static class ModelCatalog
             Details = details,
         };
 
+    private static ModelInfo MelRoformer(string officialName, string name, string file, string[] useCases, string details) =>
+        new(name, file, "Mel-Band Roformer · 原生 ONNX", "")
+        {
+            Family = "Mel-Band Roformer",
+            Network = "Mel-Band Roformer",
+            Author = "社区权重 / 本地 ONNX 导出",
+            License = "未注明（见模型仓库）",
+            UseCases = useCases,
+            ModelType = "Vocals",
+            SupportedByNative = true,
+            OfficialName = officialName,
+            Details = details,
+        };
+
     private static readonly List<ModelInfo> NativeModels = new()
     {
         new("HTDemucs", "htdemucs.onnx",
@@ -167,6 +181,37 @@ public static class ModelCatalog
             "Unwa Inst FNO 伴奏模型（Fourier neural operator mask head，hop 441）的 ONNX 核心导出（band split + transformer + mask estimator）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
         BsRoformer("Roformer Model: BS-Roformer Dereverb 22.5 | (by anvuew)", "BS-Roformer Dereverb 22.5（原生 ONNX）", "bs_roformer_dereverb_22_5_core.onnx", new[] { "其他" },
             "anvuew Dereverb 22.5：输出 No Reverb / Reverb（hop 512）的 ONNX 核心导出（band split + transformer + mask estimator）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+
+        MelRoformer("Roformer Model: Mel-Roformer-Viperx-1143", "Mel-Roformer Viperx 1143（原生 ONNX）", "mel_band_roformer_viperx1143_core.onnx", new[] { "人声" },
+            "Viperx 1143 人声模型（hop 441）的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: MelBand Roformer Kim | Inst V1 by Unwa", "MelBand Roformer Kim Inst V1（原生 ONNX）", "mel_band_roformer_kim_inst_v1_core.onnx", new[] { "伴奏" },
+            "Unwa Kim Inst V1 伴奏模型（hop 441）的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: MelBand Roformer Kim | Inst V2 by Unwa", "MelBand Roformer Kim Inst V2（原生 ONNX）", "mel_band_roformer_kim_inst_v2_core.onnx", new[] { "伴奏" },
+            "Unwa Kim Inst V2 伴奏模型（hop 441）的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: MelBand Roformer Kim | InstVoc Duality V1 by Unwa", "MelBand Roformer Kim InstVoc Duality V1（原生 ONNX）", "mel_band_roformer_kim_duality_v1_core.onnx", new[] { "人声", "伴奏" },
+            "Unwa Kim InstVoc Duality V1 双输出模型：人声 / 伴奏的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: MelBand Roformer Kim | InstVoc Duality V2 by Unwa", "MelBand Roformer Kim InstVoc Duality V2（原生 ONNX）", "mel_band_roformer_kim_duality_v2_core.onnx", new[] { "人声", "伴奏" },
+            "Unwa Kim InstVoc Duality V2 双输出模型：人声 / 伴奏的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: MelBand Roformer Kim | Inst V1 (E) by Unwa", "MelBand Roformer Kim Inst V1 (E)（原生 ONNX）", "mel_band_roformer_kim_inst_v1e_core.onnx", new[] { "伴奏" },
+            "Unwa Kim Inst V1 (E) 伴奏模型（hop 441）的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: MelBand Roformer Kim", "MelBand Roformer Kim（原生 ONNX）", "mel_band_roformer_kim_core.onnx", new[] { "人声" },
+            "KimberleyJSN 原版 MelBand Roformer 人声模型（hop 441）的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: Karaoke MelBand Roformer | (by aufr33 & viperx)", "Karaoke MelBand Roformer (aufr33 & viperx)（原生 ONNX）", "mel_band_roformer_karaoke_core.onnx", new[] { "人声" },
+            "aufr33 & viperx 卡拉 OK 人声模型（hop 441）的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: Mel-Band Roformer Stereoize alpha1 (mono to stereo) | (by gilliaan)", "Mel-Band Roformer Stereoize alpha1（原生 ONNX）", "mel_band_roformer_stereoizer_core.onnx", new[] { "其他" },
+            "gilliaan 单声道转立体声模型：输出左声道 / 右声道（单声道输入，hop 441）的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: Mel-Band Roformer Deux | (by becruily)", "Mel-Band Roformer Deux（原生 ONNX）", "mel_band_roformer_deux_core.onnx", new[] { "人声", "伴奏" },
+            "becruily Deux 双输出模型：人声 / 伴奏的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: Mel-Band Roformer Vocals FV7 | (by Gabox)", "Mel-Band Roformer Vocals FV7（原生 ONNX）", "mel_band_roformer_voc_fv7_core.onnx", new[] { "人声" },
+            "Gabox Vocals FV7 人声模型（hop 441）的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: Mel-Band Roformer Inst Flowers V10 | (by Gabox)", "Mel-Band Roformer Inst Flowers V10（原生 ONNX）", "mel_band_roformer_inst_flowers_v10_core.onnx", new[] { "伴奏" },
+            "Gabox Inst Flowers V10 伴奏模型（hop 441）的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: Mel-Band Roformer Small Karaoke | (by Gabox & aufr33)", "Mel-Band Roformer Small Karaoke（原生 ONNX）", "mel_band_roformer_small_karaoke_core.onnx", new[] { "人声" },
+            "Gabox & aufr33 Small Karaoke 人声模型（hop 441）的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: xlance MSR Vocal Denoise (aufr33 Mel-Band) | (by XLANCE Lab)", "xlance MSR Vocal Denoise（原生 ONNX）", "mel_band_roformer_xlance_denoise_core.onnx", new[] { "其他" },
+            "XLANCE Lab 人声降噪模型：输出无噪声 / 噪声的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
+        MelRoformer("Roformer Model: xlance MSR Vocal Dereverb (Mel-Band) | (by XLANCE Lab)", "xlance MSR Vocal Dereverb（原生 ONNX）", "mel_band_roformer_xlance_dereverb_core.onnx", new[] { "其他" },
+            "XLANCE Lab 人声去混响模型：输出无混响 / 混响的 ONNX 核心导出（Mel 频带切分 + transformer + mask estimator，掩码按频带重叠平均）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；STFT 参数与输出音轨由 ONNX 元数据提供。\n权重归原作者所有，请确认对应许可。"),
     };
 
     /// <summary>Full official UVR6 v6.0.3 model catalog merged with the native ONNX models.</summary>
@@ -223,8 +268,18 @@ public static class ModelCatalog
         return IsInstrumental(fileName) ? "mdx-inst" : "mdx-voc";
     }
 
-    public static bool IsBSRoformer(string fileName) =>
-        Path.GetFileName(fileName).Contains("bs_roformer", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// True for native Roformer core ONNX models run by BSRoformerSeparator: BS-Roformer
+    /// (including Polarformer) and Mel-Band Roformer exports.
+    /// </summary>
+    public static bool IsBSRoformer(string fileName)
+    {
+        var name = Path.GetFileName(fileName);
+        return name.Contains("bs_roformer", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("bs_polarformer", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("mel_band_roformer", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("melband_roformer", StringComparison.OrdinalIgnoreCase);
+    }
 
     public static bool IsSubRoformer(string fileName) =>
         Path.GetFileName(fileName).Contains("subroformer", StringComparison.OrdinalIgnoreCase);
@@ -346,15 +401,16 @@ public static class ModelCatalog
                 .FirstOrDefault();
             if (native != null) usedNative.Add(native.FileName);
         }
-        else if (string.Equals(network, "BS-Roformer", StringComparison.OrdinalIgnoreCase))
+        else if (string.Equals(network, "BS-Roformer", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(network, "Mel-Band Roformer", StringComparison.OrdinalIgnoreCase))
         {
-            // The native pipeline runs the exported Viperx-1297 core ONNX; bind that entry so the
-            // official catalog row is offered and installed as a native-supported model.
+            // Native Roformer cores (BS-Roformer and Mel-Band Roformer families) are bound to the
+            // official catalog rows by their OfficialName / checkpoint step.
             native = NativeModels.FirstOrDefault(n =>
                 IsBSRoformer(n.FileName) && !usedNative.Contains(n.FileName) &&
                 !string.IsNullOrWhiteSpace(n.OfficialName) &&
                 n.OfficialName.Equals(name, StringComparison.OrdinalIgnoreCase));
-            if (native == null)
+            if (native == null && string.Equals(network, "BS-Roformer", StringComparison.OrdinalIgnoreCase))
             {
                 native = NativeModels.FirstOrDefault(n =>
                     IsBSRoformer(n.FileName) && !usedNative.Contains(n.FileName) &&

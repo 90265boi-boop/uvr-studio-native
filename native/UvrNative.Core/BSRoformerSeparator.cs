@@ -270,6 +270,13 @@ public sealed class BSRoformerSeparator : IDisposable
                     ? new() { ("reverb", "混响", "_reverb"), ("no_reverb", "无混响", "_no_reverb") }
                     : new() { ("no_reverb", "无混响", "_no_reverb"), ("reverb", "混响", "_reverb") };
             }
+            if (target.Contains("noise"))
+            {
+                var primaryIsNoise = target.Contains("with") || (!target.Contains("no") && target.Contains("noise"));
+                return primaryIsNoise
+                    ? new() { ("noise", "噪声", "_noise"), ("no_noise", "无噪声", "_no_noise") }
+                    : new() { ("no_noise", "无噪声", "_no_noise"), ("noise", "噪声", "_noise") };
+            }
             if (target is "instrumental" or "instrument" or "other")
                 return new() { ("instrumental", "伴奏", "_instrumental"), ("vocals", "人声", "_vocals") };
             if (target == "lead")
@@ -301,6 +308,10 @@ public sealed class BSRoformerSeparator : IDisposable
             case "other": return ("other", "其他", "_other");
             case "noreverb": case "no_reverb": return ("no_reverb", "无混响", "_no_reverb");
             case "reverb": return ("reverb", "混响", "_reverb");
+            case "nonoise": case "no_noise": return ("no_noise", "无噪声", "_no_noise");
+            case "noise": return ("noise", "噪声", "_noise");
+            case "left": return ("left", "左声道", "_left");
+            case "right": return ("right", "右声道", "_right");
             default:
                 var safe = new StringBuilder();
                 foreach (var ch in n) safe.Append(char.IsLetterOrDigit(ch) ? ch : '_');

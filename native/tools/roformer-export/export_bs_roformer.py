@@ -64,6 +64,40 @@ class CoreWrapper(nn.Module):
         m = self.model
         b, t, _ = x.shape
         fc = self.freqs * self.num_channels
+        if self.variant == "mel_band_roformer":
+            stft = x.reshape(b, t, fc, 2).permute(0, 2, 1, 3)  # b, fc, t, 2
+            freq_indices = m.freq_indices.to(torch.long)
+            selected = torch.index_select(stft, 1, freq_indices)  # b, nsel, t, 2
+            feat = selected.permute(0, 2, 1, 3).reshape(b, t, -1)
+            h = m.band_split(feat)
+            store = []
+            for i, block in enumerate(m.layers):
+                if len(block) == 3:
+                    linear_transformer, time_transformer, freq_transformer = block
+                    bands = h.shape[2]
+                    h = linear_transformer(h.reshape(b, t * bands, -1)).reshape(b, t, bands, -1)
+                else:
+                    time_transformer, freq_transformer = block
+                if getattr(m, "skip_connection", False):
+                    for j in range(i):
+                        h = h + store[j]
+                h = h.permute(0, 2, 1, 3).reshape(-1, t, h.shape[-1])
+                h = time_transformer(h)
+                h = h.reshape(b, -1, t, h.shape[-1]).permute(0, 2, 1, 3)
+                h = h.reshape(-1, h.shape[2], h.shape[-1])
+                h = freq_transformer(h)
+                h = h.reshape(b, t, -1, h.shape[-1])
+                if getattr(m, "skip_connection", False):
+                    store.append(h)
+            masks = torch.stack([fn(h) for fn in m.mask_estimators], dim=1)  # b, n, t, nsel*2
+            nsel = freq_indices.numel()
+            masks = masks.reshape(masks.shape[0], masks.shape[1], t, nsel, 2).permute(0, 1, 3, 2, 4)
+            scatter_indices = freq_indices.reshape(1, 1, -1, 1, 1).expand(b, masks.shape[1], nsel, t, 2)
+            summed = torch.zeros(b, masks.shape[1], fc, t, 2, dtype=masks.dtype)
+            summed = summed.scatter_add(2, scatter_indices, masks)
+            denom = m.num_bands_per_freq.repeat_interleave(self.num_channels)
+            denom = denom.reshape(1, 1, fc, 1, 1).clamp(min=1e-8)
+            return summed / denom
         h = m.band_split(x)  # [b, t, bands, dim]
         if self.variant == "bs_roformer_new":
             time_res = None
@@ -127,6 +161,11 @@ def build_model(ckpt_keys: set[str], raw_config: dict, state: dict, uvr_root: Pa
             kw["flash_attn"] = False
         return kw
 
+    if "num_bands" in raw_config.get("model", {}):
+        from uvr6.archs.roformer.mel_band_roformer import MelBandRoformer
+
+        model = MelBandRoformer(**_kwargs(MelBandRoformer))
+        return model, "mel_band_roformer"
     if any(k.endswith("to_value_residual_mix.weight") for k in keys):
         from uvr6.archs.roformer.bs_roformer_new import BSRoformer as BSRoformerNew
 

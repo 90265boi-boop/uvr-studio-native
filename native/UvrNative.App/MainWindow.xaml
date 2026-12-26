@@ -300,7 +300,7 @@
                                                   SelectedIndex="0" SelectionChanged="ProcessCombo_SelectionChanged">
                                             <ComboBoxItem Content="MDX-Net" />
                                             <ComboBoxItem Content="HTDemucs" />
-                                            <ComboBoxItem Content="BS-Roformer" />
+                                            <ComboBoxItem Content="BS-Roformer / Mel-Band" />
                                         </ComboBox>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">

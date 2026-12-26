@@ -30,8 +30,9 @@
 - 输出电平设置已接入实际输出：归一化（Linked / Per Stem）、采样峰值限幅器；并同步当前工作流/音频工具选择
 - 处理方式、分块长度、重叠、GPU 加速、仅人声/仅伴奏、试听模式（时长可配置）、降噪
 - 原生 ONNX BS-Roformer 全家桶：下载中心 **BS-Roformer 系列全部 20 个模型**均已支持原生 C# STFT/iSTFT + ONNX 推理（Viperx 1297/1296/1053、Inst-EXP-Value-Residual、Dereverb ×2、Karaoke、Room Dereverb Mono、Drums-Other Duality、Bowed Strings Duality、Resurrection、Karaoke 3 Stem、HyperACE ×3、Large Inst、Polarformer ×3、Inst FNO）。模型文件为 `native/models` 下对应的 `bs_*_core.onnx`（同时复制到便携版 `models` 文件夹），在主界面“处理方式”选择“BS-Roformer（原生 ONNX）”使用
-- BS-Roformer 运行参数由 ONNX 元数据驱动：`hop_length`（441 / 512）、`frames`（201 / 401）、`channels`（单声道 Room Dereverb）、`num_stems` 与音轨名（人声/伴奏、无混响/混响、主唱/背景、鼓/其他、弦乐/其他、三输出卡拉 OK），界面与 CLI 会按模型输出对应音轨文件
-- BS-Roformer ONNX 导出脚本：`native/tools/roformer-export/export_bs_roformer.py`（读取 UVR 的 ckpt + yaml，识别标准/BS-Roformer v2/HyperACE/FNO/Large/PoPE 网络，导出 band split + transformer + mask estimator 核心图并写入元数据）
+- 原生 ONNX Mel-Band Roformer 全家桶：下载中心 **Mel-Band Roformer 系列全部 15 个模型**同样原生支持（Viperx-1143、Kim 原版、Kim Inst V1/V2/V1(E)、Kim InstVoc Duality V1/V2、Karaoke MelBand、Stereoize alpha1、Deux、Vocals FV7、Inst Flowers V10、Small Karaoke、xlance MSR Vocal Denoise/Dereverb）。ONNX 核心包含 Mel 频带筛选与掩码按频带重叠平均，C# 侧与 BS-Roformer 共用 STFT/iSTFT + ONNX 推理管线，原生支持模型总数达到 67 个
+- Roformer 运行参数由 ONNX 元数据驱动：`hop_length`（441 / 512）、`frames`（201 / 401）、`channels`（单声道 Room Dereverb）、`num_stems` 与音轨名（人声/伴奏、无混响/混响、无噪声/噪声、主唱/背景、鼓/其他、弦乐/其他、三输出卡拉 OK、立体声左/右声道），界面与 CLI 会按模型输出对应音轨文件
+- BS-Roformer ONNX 导出脚本：`native/tools/roformer-export/export_bs_roformer.py`（读取 UVR 的 ckpt + yaml，识别 Mel-Band Roformer、标准/BS-Roformer v2/HyperACE/FNO/Large/PoPE 网络，导出 band split + transformer + mask estimator 核心图并写入元数据）
 - 原生命令行 CLI：`list-models`、`separate`（单模型/Ensemble）、`mix`、`stretch`、`pitch`
 - 官方 UVR6 Python 后端：主界面“推理后端”可切换到官方 `UVR_CLI.exe`；支持已安装的 VR / MDX-Net（含 Roformer、MDX23C 等）/ Demucs 模型；下载中心不支持的原生模型会提示并可直接打开官方 UVR6 下载
 - 真实波形、播放、输出目录、模型目录设置

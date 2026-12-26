@@ -292,7 +292,7 @@ public partial class MainWindow : Window
         if (models.Count == 0)
         {
             var emptyLabel = methodIndex == 1 ? "未找到 HTDemucs 模型" :
-                methodIndex == 2 ? "未找到 BS-Roformer 模型（请确认 native\\models 中有 bs_roformer_1297_core.onnx）" :
+                methodIndex == 2 ? "未找到 Roformer 模型（请确认 models 目录中有 bs_* / mel_band_* 的 ONNX 模型）" :
                 "未找到 MDX-Net 模型";
             ModelCombo.Items.Add(new ModelItem(emptyLabel, ""));
             ModelCombo.SelectedIndex = 0;
@@ -553,6 +553,10 @@ public partial class MainWindow : Window
             case "backing_vocal":
             case "reverb":
             case "no_reverb":
+            case "noise":
+            case "no_noise":
+            case "left":
+            case "right":
                 icon = (Geometry)FindResource("IconLayers");
                 brush = (Brush)FindResource("OtherBrush");
                 break;

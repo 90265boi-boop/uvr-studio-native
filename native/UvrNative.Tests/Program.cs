@@ -29,7 +29,7 @@ Check(SettingsSchema.IsLightTheme("UVR Light") && !SettingsSchema.IsLightTheme("
 var models = ModelCatalog.Models;
 Check(models.Count >= 180, $"catalog has >= 180 models (actual {models.Count})");
 var supported = models.Where(m => m.SupportedByNative).ToList();
-Check(supported.Count == 52, $"native supported models == 52 (actual {supported.Count})");
+Check(supported.Count == 67, $"native supported models == 67 (actual {supported.Count})");
 var bsFamily = models.Where(m => m.Family == "BS-Roformer").ToList();
 Check(bsFamily.Count == 20 && bsFamily.All(m => m.SupportedByNative),
     $"all 20 BS-Roformer family models are native supported (actual {bsFamily.Count(m => m.SupportedByNative)}/{bsFamily.Count})");
@@ -49,6 +49,24 @@ foreach (var file in new[]
 {
     Check(models.Any(m => m.SupportedByNative && m.FileName.Equals(file, StringComparison.OrdinalIgnoreCase)),
         $"native BS-Roformer catalog entry: {file}");
+}
+var melFamily = models.Where(m => m.Family == "Mel-Band Roformer").ToList();
+Check(melFamily.Count == 15 && melFamily.All(m => m.SupportedByNative),
+    $"all 15 Mel-Band Roformer family models are native supported (actual {melFamily.Count(m => m.SupportedByNative)}/{melFamily.Count})");
+foreach (var file in new[]
+         {
+             "mel_band_roformer_viperx1143_core.onnx", "mel_band_roformer_kim_inst_v1_core.onnx",
+             "mel_band_roformer_kim_inst_v2_core.onnx", "mel_band_roformer_kim_duality_v1_core.onnx",
+             "mel_band_roformer_kim_duality_v2_core.onnx", "mel_band_roformer_kim_inst_v1e_core.onnx",
+             "mel_band_roformer_kim_core.onnx", "mel_band_roformer_karaoke_core.onnx",
+             "mel_band_roformer_stereoizer_core.onnx", "mel_band_roformer_deux_core.onnx",
+             "mel_band_roformer_voc_fv7_core.onnx", "mel_band_roformer_inst_flowers_v10_core.onnx",
+             "mel_band_roformer_small_karaoke_core.onnx", "mel_band_roformer_xlance_denoise_core.onnx",
+             "mel_band_roformer_xlance_dereverb_core.onnx",
+         })
+{
+    Check(models.Any(m => m.SupportedByNative && m.FileName.Equals(file, StringComparison.OrdinalIgnoreCase)),
+        $"native Mel-Band Roformer catalog entry: {file}");
 }
 Check(models.Any(m => m.Family == "VR"), "catalog contains VR family");
 Check(models.Any(m => m.Family == "MDX-Net"), "catalog contains MDX-Net family");
