@@ -1,29 +1,51 @@
 using System.Numerics;
+using System.Text;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace UvrNative.App;
 
+public sealed record BSRoformerStem(string Role, string Label, string Suffix, string Path);
+
+public sealed class BSRoformerResult
+{
+    public BSRoformerResult(IReadOnlyList<BSRoformerStem> stems)
+    {
+        Stems = stems;
+    }
+
+    public IReadOnlyList<BSRoformerStem> Stems { get; }
+    public string VocalsPath => Stems.FirstOrDefault(s => s.Role == "vocals")?.Path ?? "";
+    public string InstrumentalPath => Stems.FirstOrDefault(s => s.Role == "instrumental")?.Path ?? "";
+    public string PrimaryPath => Stems.Count > 0 ? Stems[0].Path : "";
+}
+
 /// <summary>
-/// Native C# inference for the exported BS-Roformer Viperx-1297 core ONNX model.
-/// The ONNX graph covers band split + Roformer transformer + mask estimator; STFT/iSTFT,
+/// Native C# inference for the exported BS-Roformer family core ONNX models.
+/// The ONNX graph covers band split + Roformer transformer(s) + mask estimator(s); STFT/iSTFT,
 /// complex mask multiplication and chunk overlap-add are implemented here in C#.
+///
+/// The ONNX metadata_props written by export_bs_roformer.py drive the STFT framing and the
+/// output stems: hop_length, frames, channels, num_stems, instruments and target.
+/// Older exports (Viperx-1297 without metadata) use the original defaults: hop 441, 401 frames,
+/// stereo, single vocals stem.
 /// </summary>
 public sealed class BSRoformerSeparator : IDisposable
 {
     public const int SampleRate = 44100;
     private const int NFft = 2048;
     private const int DefaultHop = 441;
-
-    // STFT framing is driven by the exported ONNX metadata ("hop_length", "frames").
-    // Older exports without metadata use the original Viperx-1297 defaults (441 hop, 401 frames).
-    private static int MaxFrames(int configured) => Math.Clamp(configured, 2, 1024);
+    private const int FreqBins = 1025;
 
     private readonly int Hop;
     private readonly int Frames;
-    private readonly int FreqBins = 1025;
+    private readonly int Channels;
+    private readonly int NumStems;
+    private readonly string Target;
+    private readonly string[] Instruments;
     private readonly int ChunkSize;       // (Frames - 1) * Hop samples
-    private readonly int InputDim = 4100; // 1025 freqs * 2 channels * 2 (real/imag)
+    private readonly int InputDim;        // FreqBins * Channels * 2 (real/imag)
+    private readonly int FrequencyChannels; // FreqBins * Channels
     private const int OverlapDivisor = 2;
     private readonly int Step;
     private readonly int FadeSize;
@@ -53,35 +75,44 @@ public sealed class BSRoformerSeparator : IDisposable
         _outputName = _session.OutputMetadata.Keys.First();
 
         var meta = _session.ModelMetadata?.CustomMetadataMap;
-        Hop = meta != null && meta.TryGetValue("hop_length", out var hopText) && int.TryParse(hopText, out var hop) && hop > 0
-            ? hop
-            : DefaultHop;
-        Frames = meta != null && meta.TryGetValue("frames", out var framesText) && int.TryParse(framesText, out var frames) && frames > 1
-            ? MaxFrames(frames)
-            : 401;
+        string MetaText(string key) =>
+            meta != null && meta.TryGetValue(key, out var value) ? value.Trim() : "";
+        int MetaInt(string key, int fallback) =>
+            int.TryParse(MetaText(key), out var parsed) && parsed > 0 ? parsed : fallback;
+
+        Hop = MetaInt("hop_length", DefaultHop);
+        Frames = Math.Clamp(MetaInt("frames", 401), 2, 1024);
+        Channels = MetaInt("channels", 2) == 1 ? 1 : 2;
+        NumStems = Math.Clamp(MetaInt("num_stems", 1), 1, 8);
+        Target = MetaText("target").ToLowerInvariant();
+        Instruments = MetaText("instruments")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
         ChunkSize = (Frames - 1) * Hop;
         Step = ChunkSize / OverlapDivisor;
         FadeSize = ChunkSize / 10;
         Border = ChunkSize - Step;
+        FrequencyChannels = FreqBins * Channels;
+        InputDim = FrequencyChannels * 2;
 
         _hann = new float[NFft];
         for (var i = 0; i < NFft; i++)
             _hann[i] = (float)(0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / NFft));
     }
 
-    public (string VocalsPath, string InstrumentalPath) Separate(string inputPath, string outputDirectory,
+    public BSRoformerResult Separate(string inputPath, string outputDirectory,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         var audio = AudioToolkit.Read(inputPath);
-        var stereo = AudioToolkit.Convert(audio, SampleRate, 2);
-        var mix = stereo.Channels;
-        var length = stereo.Length;
+        var converted = AudioToolkit.Convert(audio, SampleRate, Channels);
+        var mix = converted.Channels;
+        var length = converted.Length;
         if (length == 0) throw new InvalidOperationException("Input audio is empty.");
 
         var useBorder = length > 2 * Border;
         var totalLength = useBorder ? length + 2 * Border : length;
-        var padded = new float[2][];
-        for (var c = 0; c < 2; c++)
+        var padded = new float[Channels][];
+        for (var c = 0; c < Channels; c++)
         {
             padded[c] = new float[totalLength];
             if (useBorder) ReflectPad(mix[c], padded[c], Border);
@@ -94,8 +125,12 @@ public sealed class BSRoformerSeparator : IDisposable
         var windowLast = (float[])windowing.Clone();
         for (var i = 0; i < FadeSize; i++) windowLast[ChunkSize - 1 - i] = 1f;
 
-        var vocals = new float[2][];
-        for (var c = 0; c < 2; c++) vocals[c] = new float[totalLength];
+        var stems = new float[NumStems][][];
+        for (var n = 0; n < NumStems; n++)
+        {
+            stems[n] = new float[Channels][];
+            for (var c = 0; c < Channels; c++) stems[n][c] = new float[totalLength];
+        }
         var counter = new float[totalLength];
         var inputBuffer = new float[Frames * InputDim];
         var inputTensor = new DenseTensor<float>(inputBuffer, new[] { 1, Frames, InputDim });
@@ -107,8 +142,8 @@ public sealed class BSRoformerSeparator : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             var segLength = Math.Min(ChunkSize, totalLength - start);
-            var part = new float[2][];
-            for (var c = 0; c < 2; c++)
+            var part = new float[Channels][];
+            for (var c = 0; c < Channels; c++)
             {
                 part[c] = new float[ChunkSize];
                 Array.Copy(padded[c], start, part[c], 0, segLength);
@@ -131,10 +166,10 @@ public sealed class BSRoformerSeparator : IDisposable
                 for (var f = 0; f < FreqBins; f++)
                 {
                     var stftIdx = f * Frames + t;
-                    for (var s = 0; s < 2; s++)
+                    for (var s = 0; s < Channels; s++)
                     {
                         var source = s * FreqBins * Frames + stftIdx;
-                        var dest = frameBase + (f * 2 + s) * 2;
+                        var dest = frameBase + (f * Channels + s) * 2;
                         inputBuffer[dest] = stftRe[source];
                         inputBuffer[dest + 1] = stftIm[source];
                     }
@@ -143,35 +178,40 @@ public sealed class BSRoformerSeparator : IDisposable
 
             using var outputs = _session.Run(new[] { NamedOnnxValue.CreateFromTensor(_inputName, inputTensor) },
                 new[] { _outputName });
-            var maskTensor = outputs.First().AsTensor<float>();
-            var mask = maskTensor.ToArray();
-            // mask shape: [1, 1, 2050, Frames, 2]
-            for (var f = 0; f < FreqBins; f++)
+            var mask = outputs.First().AsTensor<float>().ToArray();
+
+            var window = start == 0 ? windowFirst : (start + Step >= totalLength ? windowLast : windowing);
+            for (var n = 0; n < NumStems; n++)
             {
-                for (var s = 0; s < 2; s++)
+                var maskedRe = (float[])stftRe.Clone();
+                var maskedIm = (float[])stftIm.Clone();
+                var stemBase = n * FrequencyChannels * Frames * 2;
+                for (var f = 0; f < FreqBins; f++)
                 {
-                    var fCombined = f * 2 + s;
-                    var maskBase = fCombined * Frames * 2;
-                    var stftBase = s * FreqBins * Frames + f * Frames;
-                    for (var t = 0; t < Frames; t++)
+                    for (var s = 0; s < Channels; s++)
                     {
-                        var idx = stftBase + t;
-                        var re = stftRe[idx];
-                        var im = stftIm[idx];
-                        var mr = mask[maskBase + t * 2];
-                        var mi = mask[maskBase + t * 2 + 1];
-                        stftRe[idx] = re * mr - im * mi;
-                        stftIm[idx] = re * mi + im * mr;
+                        var fCombined = f * Channels + s;
+                        var maskBase = stemBase + fCombined * Frames * 2;
+                        var stftBase = s * FreqBins * Frames + f * Frames;
+                        for (var t = 0; t < Frames; t++)
+                        {
+                            var idx = stftBase + t;
+                            var re = stftRe[idx];
+                            var im = stftIm[idx];
+                            var mr = mask[maskBase + t * 2];
+                            var mi = mask[maskBase + t * 2 + 1];
+                            maskedRe[idx] = re * mr - im * mi;
+                            maskedIm[idx] = re * mi + im * mr;
+                        }
                     }
                 }
-            }
 
-            var chunkVocals = ApplyInverseStft(stftRe, stftIm);
-            var window = start == 0 ? windowFirst : (start + Step >= totalLength ? windowLast : windowing);
-            for (var c = 0; c < 2; c++)
-            {
-                for (var j = 0; j < segLength; j++)
-                    vocals[c][start + j] += chunkVocals[c][j] * window[j];
+                var chunkStem = ApplyInverseStft(maskedRe, maskedIm);
+                for (var c = 0; c < Channels; c++)
+                {
+                    for (var j = 0; j < segLength; j++)
+                        stems[n][c][start + j] += chunkStem[c][j] * window[j];
+                }
             }
             for (var j = 0; j < segLength; j++) counter[start + j] += window[j];
 
@@ -180,44 +220,102 @@ public sealed class BSRoformerSeparator : IDisposable
             start += Step;
         }
 
-        for (var c = 0; c < 2; c++)
+        for (var n = 0; n < NumStems; n++)
         {
-            for (var i = 0; i < totalLength; i++)
-                vocals[c][i] /= Math.Max(counter[i], 1e-10f);
-        }
-
-        var offset = useBorder ? Border : 0;
-        var finalVocals = new float[2][];
-        var finalInstrumental = new float[2][];
-        for (var c = 0; c < 2; c++)
-        {
-            finalVocals[c] = new float[length];
-            finalInstrumental[c] = new float[length];
-            for (var i = 0; i < length; i++)
+            for (var c = 0; c < Channels; c++)
             {
-                var v = vocals[c][offset + i];
-                finalVocals[c][i] = v;
-                finalInstrumental[c][i] = mix[c][i] - v;
+                for (var i = 0; i < totalLength; i++)
+                    stems[n][c][i] /= Math.Max(counter[i], 1e-10f);
             }
         }
 
+        var offset = useBorder ? Border : 0;
+        var plan = BuildStemPlan();
         Directory.CreateDirectory(outputDirectory);
         var baseName = Path.GetFileNameWithoutExtension(inputPath);
-        var vocalsPath = Path.Combine(outputDirectory, baseName + "_vocals.wav");
-        var instPath = Path.Combine(outputDirectory, baseName + "_instrumental.wav");
-        AudioToolkit.WriteWav16(vocalsPath, new AudioBuffer(finalVocals, SampleRate));
-        AudioToolkit.WriteWav16(instPath, new AudioBuffer(finalInstrumental, SampleRate));
+        var results = new List<BSRoformerStem>();
+        for (var n = 0; n < plan.Count; n++)
+        {
+            var final = new float[Channels][];
+            for (var c = 0; c < Channels; c++)
+            {
+                final[c] = new float[length];
+                if (n < NumStems)
+                {
+                    for (var i = 0; i < length; i++) final[c][i] = stems[n][c][offset + i];
+                }
+                else
+                {
+                    // Complement of a single-stem model: the remainder of the mixture.
+                    for (var i = 0; i < length; i++) final[c][i] = mix[c][i] - stems[0][c][offset + i];
+                }
+            }
+            var path = Path.Combine(outputDirectory, baseName + plan[n].Suffix + ".wav");
+            AudioToolkit.WriteWav16(path, new AudioBuffer(final, SampleRate));
+            results.Add(new BSRoformerStem(plan[n].Role, plan[n].Label, plan[n].Suffix, path));
+        }
         progress?.Report(100);
-        return (vocalsPath, instPath);
+        return new BSRoformerResult(results);
+    }
+
+    private List<(string Role, string Label, string Suffix)> BuildStemPlan()
+    {
+        if (NumStems <= 1)
+        {
+            var target = Target;
+            if (target.Contains("reverb"))
+            {
+                var primaryIsWet = target.Contains("with") || (!target.Contains("no") && target.Contains("wet"));
+                return primaryIsWet
+                    ? new() { ("reverb", "混响", "_reverb"), ("no_reverb", "无混响", "_no_reverb") }
+                    : new() { ("no_reverb", "无混响", "_no_reverb"), ("reverb", "混响", "_reverb") };
+            }
+            if (target is "instrumental" or "instrument" or "other")
+                return new() { ("instrumental", "伴奏", "_instrumental"), ("vocals", "人声", "_vocals") };
+            if (target == "lead")
+                return new() { ("vocals", "主唱", "_vocals"), ("instrumental", "伴奏", "_instrumental") };
+            return new() { ("vocals", "人声", "_vocals"), ("instrumental", "伴奏", "_instrumental") };
+        }
+
+        var plan = new List<(string Role, string Label, string Suffix)>();
+        for (var n = 0; n < NumStems; n++)
+        {
+            var name = n < Instruments.Length ? Instruments[n] : $"stem{n + 1}";
+            plan.Add(RoleForInstrument(name));
+        }
+        return plan;
+    }
+
+    private static (string Role, string Label, string Suffix) RoleForInstrument(string name)
+    {
+        var n = name.Trim().ToLowerInvariant().Replace("-", "_").Replace(" ", "_");
+        switch (n)
+        {
+            case "vocals": case "vocal": return ("vocals", "人声", "_vocals");
+            case "lead": return ("vocals", "主唱", "_vocals");
+            case "backing_vocal": case "backing_vocals": case "backing": return ("backing_vocal", "和声", "_backing_vocal");
+            case "instrumental": case "instrument": case "back_instrum": return ("instrumental", "伴奏", "_instrumental");
+            case "drums": case "drum": return ("drums", "鼓", "_drums");
+            case "bass": return ("bass", "贝斯", "_bass");
+            case "strings": case "bowed_strings": return ("strings", "弦乐", "_strings");
+            case "other": return ("other", "其他", "_other");
+            case "noreverb": case "no_reverb": return ("no_reverb", "无混响", "_no_reverb");
+            case "reverb": return ("reverb", "混响", "_reverb");
+            default:
+                var safe = new StringBuilder();
+                foreach (var ch in n) safe.Append(char.IsLetterOrDigit(ch) ? ch : '_');
+                var suffix = safe.Length == 0 ? "_stem" : "_" + safe;
+                return (n, name, suffix);
+        }
     }
 
     private (float[] Re, float[] Im) ComputeStft(float[][] audio)
     {
         var paddedLength = ChunkSize + NFft;
-        var re = new float[2 * FreqBins * Frames];
-        var im = new float[2 * FreqBins * Frames];
-        var padded = new float[2][];
-        for (var c = 0; c < 2; c++)
+        var re = new float[Channels * FreqBins * Frames];
+        var im = new float[Channels * FreqBins * Frames];
+        var padded = new float[Channels][];
+        for (var c = 0; c < Channels; c++)
         {
             padded[c] = new float[paddedLength];
             // center=True reflect padding of n_fft/2 on both sides
@@ -231,7 +329,7 @@ public sealed class BSRoformerSeparator : IDisposable
         }
 
         var frame = new Complex[NFft];
-        for (var c = 0; c < 2; c++)
+        for (var c = 0; c < Channels; c++)
         {
             for (var t = 0; t < Frames; t++)
             {
@@ -254,7 +352,7 @@ public sealed class BSRoformerSeparator : IDisposable
     private float[][] ApplyInverseStft(float[] re, float[] im)
     {
         var outputLength = (Frames - 1) * Hop + NFft;
-        var output = new float[2][];
+        var output = new float[Channels][];
         var windowSquare = new float[outputLength];
         var spectrum = new Complex[NFft];
         for (var t = 0; t < Frames; t++)
@@ -262,7 +360,7 @@ public sealed class BSRoformerSeparator : IDisposable
             for (var n = 0; n < NFft; n++) windowSquare[t * Hop + n] += _hann[n] * _hann[n];
         }
 
-        for (var c = 0; c < 2; c++)
+        for (var c = 0; c < Channels; c++)
         {
             output[c] = new float[outputLength];
             var baseIdx = c * FreqBins * Frames;
@@ -283,8 +381,8 @@ public sealed class BSRoformerSeparator : IDisposable
         }
 
         var chunkLength = (Frames - 1) * Hop;
-        var cropped = new float[2][];
-        for (var c = 0; c < 2; c++)
+        var cropped = new float[Channels][];
+        for (var c = 0; c < Channels; c++)
         {
             cropped[c] = new float[chunkLength];
             for (var i = 0; i < chunkLength; i++)

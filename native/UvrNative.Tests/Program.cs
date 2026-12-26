@@ -29,13 +29,26 @@ Check(SettingsSchema.IsLightTheme("UVR Light") && !SettingsSchema.IsLightTheme("
 var models = ModelCatalog.Models;
 Check(models.Count >= 180, $"catalog has >= 180 models (actual {models.Count})");
 var supported = models.Where(m => m.SupportedByNative).ToList();
-Check(supported.Count == 35, $"native supported models == 35 (actual {supported.Count})");
-Check(models.Any(m => m.Family == "BS-Roformer" && m.SupportedByNative), "native BS-Roformer entry is supported");
-foreach (var step in new[] { "1297", "1296", "1053" })
+Check(supported.Count == 52, $"native supported models == 52 (actual {supported.Count})");
+var bsFamily = models.Where(m => m.Family == "BS-Roformer").ToList();
+Check(bsFamily.Count == 20 && bsFamily.All(m => m.SupportedByNative),
+    $"all 20 BS-Roformer family models are native supported (actual {bsFamily.Count(m => m.SupportedByNative)}/{bsFamily.Count})");
+foreach (var file in new[]
+         {
+             "bs_roformer_1297_core.onnx", "bs_roformer_1296_core.onnx", "bs_roformer_1053_core.onnx",
+             "bs_roformer_inst_exp_vrl_core.onnx", "bs_roformer_deverb_anvuew_core.onnx",
+             "bs_roformer_karaoke_anvuew_core.onnx", "bs_roformer_room_dereverb_core.onnx",
+             "bs_roformer_drums_other_core.onnx", "bs_roformer_bowed_strings_core.onnx",
+             "bs_roformer_resurrection_core.onnx", "bs_roformer_karaoke_3stem_core.onnx",
+             "bs_roformer_hyperace_inst_core.onnx", "bs_roformer_hyperace_v2_inst_core.onnx",
+             "bs_roformer_hyperace_v2_vocals_core.onnx", "bs_roformer_large_inst_core.onnx",
+             "bs_roformer_polarformer_pretrain_core.onnx", "bs_roformer_polarformer_solo_voice_v2_core.onnx",
+             "bs_roformer_polarformer_solo_voice_core.onnx", "bs_roformer_fno_inst_core.onnx",
+             "bs_roformer_dereverb_22_5_core.onnx",
+         })
 {
-    var bs = models.FirstOrDefault(m => m.Family == "BS-Roformer" &&
-        m.FileName.Equals($"bs_roformer_{step}_core.onnx", StringComparison.OrdinalIgnoreCase));
-    Check(bs is { SupportedByNative: true }, $"official BS-Roformer-Viperx-{step} maps to native ONNX");
+    Check(models.Any(m => m.SupportedByNative && m.FileName.Equals(file, StringComparison.OrdinalIgnoreCase)),
+        $"native BS-Roformer catalog entry: {file}");
 }
 Check(models.Any(m => m.Family == "VR"), "catalog contains VR family");
 Check(models.Any(m => m.Family == "MDX-Net"), "catalog contains MDX-Net family");

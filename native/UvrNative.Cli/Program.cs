@@ -403,12 +403,23 @@ static int RunSeparate(string[] args)
             Console.WriteLine("Using native BS-Roformer ONNX pipeline (C# STFT/iSTFT + ONNX transformer)...");
             var bsResult = bs.Separate(input, output, new Progress<double>(p => Report(p, "BS-Roformer native inference")),
                 CancellationToken.None);
-            var bsVocals = bsResult.VocalsPath;
-            var bsInst = bsResult.InstrumentalPath;
-            if (vocalsOnly && !instrumentalOnly) { TryDelete(bsInst); bsInst = ""; }
-            else if (instrumentalOnly && !vocalsOnly) { TryDelete(bsVocals); bsVocals = ""; }
-            Console.WriteLine($"Vocals:        {bsVocals}");
-            Console.WriteLine($"Instrumental:  {bsInst}");
+            var stems = bsResult.Stems.ToList();
+            if (vocalsOnly && !instrumentalOnly && stems.Any(s => s.Role == "vocals") && stems.Any(s => s.Role == "instrumental"))
+            {
+                foreach (var s in stems.Where(s => s.Role != "vocals")) TryDelete(s.Path);
+                stems = stems.Where(s => s.Role == "vocals").ToList();
+            }
+            else if (instrumentalOnly && !vocalsOnly && stems.Any(s => s.Role == "vocals") && stems.Any(s => s.Role == "instrumental"))
+            {
+                foreach (var s in stems.Where(s => s.Role != "instrumental")) TryDelete(s.Path);
+                stems = stems.Where(s => s.Role == "instrumental").ToList();
+            }
+            if (!string.IsNullOrWhiteSpace(bsResult.VocalsPath))
+                Console.WriteLine($"Vocals:        {stems.FirstOrDefault(s => s.Role == "vocals")?.Path ?? ""}");
+            if (!string.IsNullOrWhiteSpace(bsResult.InstrumentalPath))
+                Console.WriteLine($"Instrumental:  {stems.FirstOrDefault(s => s.Role == "instrumental")?.Path ?? ""}");
+            foreach (var stem in stems.Where(s => s.Role is not "vocals" and not "instrumental"))
+                Console.WriteLine($"{stem.Role}: {stem.Path}");
             return 0;
         }
 

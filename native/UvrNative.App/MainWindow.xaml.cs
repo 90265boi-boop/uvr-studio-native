@@ -498,6 +498,7 @@ public partial class MainWindow : Window
 
     private void UpdateStemMode()
     {
+        ApplyDefaultStemLabels();
         var demucs = (ModelCombo.SelectedItem as ModelItem)?.StemCount == 4;
         InstrumentalRow.SetVisible(!demucs);
         DrumsRow.SetVisible(demucs);
@@ -509,19 +510,58 @@ public partial class MainWindow : Window
         OtherChip.Visibility = demucs ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void ConfigureStemRows()
+    private void ApplyDefaultStemLabels()
     {
         VocalsRow.Configure("人声", (Geometry)FindResource("IconMic"), (Brush)FindResource("AccentBrush"));
         InstrumentalRow.Configure("伴奏", (Geometry)FindResource("IconMusic"), (Brush)FindResource("InstrumentalBrush"));
         DrumsRow.Configure("鼓", (Geometry)FindResource("IconDrum"), (Brush)FindResource("DrumsBrush"));
         BassRow.Configure("贝斯", (Geometry)FindResource("IconMusic"), (Brush)FindResource("BassBrush"));
         OtherRow.Configure("其他", (Geometry)FindResource("IconLayers"), (Brush)FindResource("OtherBrush"));
+    }
+
+    private void ConfigureStemRows()
+    {
+        ApplyDefaultStemLabels();
 
         foreach (var row in AllStemRows())
             row.PlayRequested += (_, _) =>
             {
                 if (row.FilePath is { Length: > 0 } path) PlayFile(path);
             };
+    }
+
+    private void ConfigureStemRowForRole(StemRowControl row, BSRoformerStem stem)
+    {
+        Geometry icon;
+        Brush brush;
+        switch (stem.Role)
+        {
+            case "vocals":
+                icon = (Geometry)FindResource("IconMic");
+                brush = (Brush)FindResource("AccentBrush");
+                break;
+            case "drums":
+                icon = (Geometry)FindResource("IconDrum");
+                brush = (Brush)FindResource("DrumsBrush");
+                break;
+            case "bass":
+                icon = (Geometry)FindResource("IconMusic");
+                brush = (Brush)FindResource("BassBrush");
+                break;
+            case "other":
+            case "strings":
+            case "backing_vocal":
+            case "reverb":
+            case "no_reverb":
+                icon = (Geometry)FindResource("IconLayers");
+                brush = (Brush)FindResource("OtherBrush");
+                break;
+            default:
+                icon = (Geometry)FindResource("IconMusic");
+                brush = (Brush)FindResource("InstrumentalBrush");
+                break;
+        }
+        row.Configure(stem.Label, icon, brush);
     }
 
     private IEnumerable<StemRowControl> AllStemRows()
@@ -920,26 +960,35 @@ public partial class MainWindow : Window
                     using var service = new BSRoformerSeparator(activeModel.FilePath, enableGpu);
                     var bsProgress = new Progress<double>(p =>
                         ((IProgress<(double, string)>)progress).Report((p, "BS-Roformer 原生推理")));
-                    return service.Separate(jobInput, runOutputDir, bsProgress);
+                    return service.Separate(jobInput, runOutputDir, bsProgress, _runCts.Token);
                 });
-                var bsVocals = bsResult.VocalsPath;
-                var bsInstrumental = bsResult.InstrumentalPath;
-                if (vocalsOnly && !instrumentalOnly)
+                foreach (var row in AllStemRows()) row.Reset();
+                var bsRows = AllStemRows().ToList();
+                var hasVocals = bsResult.Stems.Any(s => s.Role == "vocals");
+                var hasInstrumental = bsResult.Stems.Any(s => s.Role == "instrumental");
+                var onlyFilter = hasVocals && hasInstrumental && (vocalsOnly ^ instrumentalOnly);
+                var rowIndex = 0;
+                foreach (var stem in bsResult.Stems)
                 {
-                    TryDelete(bsInstrumental);
-                    bsInstrumental = "";
+                    if (onlyFilter && vocalsOnly && stem.Role != "vocals")
+                    {
+                        TryDelete(stem.Path);
+                        continue;
+                    }
+                    if (onlyFilter && instrumentalOnly && stem.Role != "instrumental")
+                    {
+                        TryDelete(stem.Path);
+                        continue;
+                    }
+                    if (rowIndex >= bsRows.Count) break;
+                    var row = bsRows[rowIndex++];
+                    ConfigureStemRowForRole(row, stem);
+                    row.SetVisible(true);
+                    AssignPath(row, stem.Path, outputDuration);
                 }
-                else if (instrumentalOnly && !vocalsOnly)
-                {
-                    TryDelete(bsVocals);
-                    bsVocals = "";
-                }
-                AssignPath(VocalsRow, bsVocals, outputDuration);
-                AssignPath(InstrumentalRow, bsInstrumental, outputDuration);
+                for (var i = rowIndex; i < bsRows.Count; i++) bsRows[i].SetVisible(false);
                 SetStemVisuals(true);
-                ApplyOnlyFilter(false, vocalsOnly, instrumentalOnly);
-                await LoadPeaksAsync(VocalsRow);
-                await LoadPeaksAsync(InstrumentalRow);
+                foreach (var row in bsRows.Take(rowIndex)) await LoadPeaksAsync(row);
             }
             else if (_ensembleMode)
             {
