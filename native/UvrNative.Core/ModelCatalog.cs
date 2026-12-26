@@ -185,6 +185,29 @@ public static class ModelCatalog
     public static bool IsSubRoformer(string fileName) =>
         Path.GetFileName(fileName).Contains("subroformer", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// True when an official UVR6 catalog entry describes the BS-Roformer checkpoint that the
+    /// native exported ONNX (bs_roformer_&lt;step&gt;_core.onnx) was built from.
+    /// </summary>
+    private static bool IsNativeBSRoformerMatch(string nativeFileName, string officialName, string officialId)
+    {
+        var stem = Path.GetFileNameWithoutExtension(nativeFileName).ToLowerInvariant();
+        var marker = "bs_roformer_";
+        var index = stem.IndexOf(marker, StringComparison.Ordinal);
+        if (index < 0) return false;
+        var rest = stem[(index + marker.Length)..];
+        var step = new string(rest.TakeWhile(char.IsDigit).ToArray());
+        if (step.Length == 0) return false;
+
+        var names = new[] { officialName, officialId }
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s.ToLowerInvariant());
+        return names.Any(s =>
+            s.Contains("viperx-" + step, StringComparison.Ordinal) ||
+            s.Contains("viperx_" + step, StringComparison.Ordinal) ||
+            s.Contains("ep-" + step, StringComparison.Ordinal));
+    }
+
     public static string FamilyOf(ModelInfo info) =>
         !string.IsNullOrWhiteSpace(info.Family)
             ? info.Family
@@ -272,11 +295,20 @@ public static class ModelCatalog
         {
             var officialNames = new[] { name, id };
             native = NativeModels
-                .Where(n => !IsDemucs(n.FileName) && !usedNative.Contains(n.FileName))
+                .Where(n => !IsDemucs(n.FileName) && !IsBSRoformer(n.FileName) && !usedNative.Contains(n.FileName))
                 .Where(n => officialNames.Any(o => !string.IsNullOrWhiteSpace(o) &&
                     o.Contains(n.Name, StringComparison.OrdinalIgnoreCase)))
                 .OrderByDescending(n => n.Name.Length)
                 .FirstOrDefault();
+            if (native != null) usedNative.Add(native.FileName);
+        }
+        else if (string.Equals(network, "BS-Roformer", StringComparison.OrdinalIgnoreCase))
+        {
+            // The native pipeline runs the exported Viperx-1297 core ONNX; bind that entry so the
+            // official catalog row is offered and installed as a native-supported model.
+            native = NativeModels.FirstOrDefault(n =>
+                IsBSRoformer(n.FileName) && !usedNative.Contains(n.FileName) &&
+                IsNativeBSRoformerMatch(n.FileName, name, id));
             if (native != null) usedNative.Add(native.FileName);
         }
 
@@ -334,7 +366,9 @@ public static class ModelCatalog
         details.Add($"维护者：{author}");
         details.Add($"许可证：{license}");
         if (native != null)
-            details.Add("原生引擎支持：是（MDX-Net ONNX 2 音轨）");
+            details.Add(IsBSRoformer(native.FileName)
+                ? "原生引擎支持：是（BS-Roformer 原生 ONNX 2 音轨）"
+                : "原生引擎支持：是（MDX-Net ONNX 2 音轨）");
         else if (supported)
             details.Add("原生引擎支持：是（HTDemucs ONNX 4 音轨）");
         else

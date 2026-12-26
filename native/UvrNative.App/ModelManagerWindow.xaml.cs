@@ -190,8 +190,9 @@ public partial class ModelManagerWindow : Window
     {
         if (string.IsNullOrWhiteSpace(row.Url))
         {
-            MessageBox.Show(this, "该模型没有下载地址，请使用“导入本地模型”。", "下载中心",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this,
+                $"该模型没有内置下载地址。\n\n请将 {row.FileName} 放入模型目录：\n{ModelLocator.DownloadDir}\n\n或点击“导入本地模型”选择已下载的 ONNX 文件。",
+                "下载中心", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 

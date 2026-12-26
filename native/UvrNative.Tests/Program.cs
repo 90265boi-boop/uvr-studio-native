@@ -31,6 +31,11 @@ Check(models.Count >= 180, $"catalog has >= 180 models (actual {models.Count})")
 var supported = models.Where(m => m.SupportedByNative).ToList();
 Check(supported.Count == 33, $"native supported models == 33 (actual {supported.Count})");
 Check(models.Any(m => m.Family == "BS-Roformer" && m.SupportedByNative), "native BS-Roformer entry is supported");
+var bs1297 = models.FirstOrDefault(m => m.Family == "BS-Roformer" &&
+    m.FileName.Equals("bs_roformer_1297_core.onnx", StringComparison.OrdinalIgnoreCase));
+Check(bs1297 is { SupportedByNative: true }, "official BS-Roformer-Viperx-1297 maps to native ONNX");
+Check(models.Any(m => m.Family == "BS-Roformer" && m.Name.Contains("1296") && !m.SupportedByNative),
+    "unexported BS-Roformer models stay unsupported");
 Check(models.Any(m => m.Family == "VR"), "catalog contains VR family");
 Check(models.Any(m => m.Family == "MDX-Net"), "catalog contains MDX-Net family");
 Check(models.Any(m => m.Family == "BS-Roformer"), "catalog contains BS-Roformer family");
