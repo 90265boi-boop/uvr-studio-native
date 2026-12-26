@@ -175,7 +175,7 @@ native/
 - No cancel button for separation yet (the library has no cancellation token). Model downloads can be cancelled.
 - Ensemble currently supports MDX-Net 2-stem models only; HTDemucs cannot be mixed into an ensemble yet.
 - Audio Tools currently cover Manual Ensemble, Time Stretch and Change Pitch. Key & Tempo Match, Align Inputs, Apollo Restore, Audio to MIDI, Upscale and other UVR6 tools are not ported yet.
-- UVR6 v6.0.3 feature parity is incremental: Ensemble, Download Center, CLI, core Audio Tools and the full Settings Guide are in v0.7.0. Inference for new architectures (Roformer/MDX23C/VR/SCNet) and the remaining Audio Tools is not ported yet; their official settings keys and defaults are still stored and editable.
+- UVR6 v6.0.3 feature parity is incremental: Ensemble, Download Center, CLI, core Audio Tools and the full Settings Guide are in v0.7.1. Inference for new architectures (Roformer/MDX23C/VR/SCNet) and the remaining Audio Tools is not ported yet; their official settings keys and defaults are still stored and editable.
 - Theme setting maps to the native light/dark palette by name family; the full 22-theme color palettes are not ported yet.
 - Portable single-file Windows builds (UVR Studio.exe, self-contained) are produced by GitHub Releases; see the root README.
 - **ONNX Runtime is pinned to 1.20.1.** The HTDemucs ONNX model crashes natively with 1.26.0 on this machine; 1.20.1 loads and runs it. MDX models work with the same pin.
