@@ -466,6 +466,59 @@ public partial class SettingsGuideWindow : Window
         StatusText.Text = "本页设置已恢复默认值";
     }
 
+    private async void CheckUpdateButton_Click(object sender, RoutedEventArgs e) =>
+        await CheckForUpdatesInteractiveAsync();
+
+    /// <summary>Checks GitHub Releases and, if a newer version exists, offers to open the release page.</summary>
+    private async Task CheckForUpdatesInteractiveAsync()
+    {
+        CheckUpdateButton.IsEnabled = false;
+        StatusText.Text = "正在检查更新…";
+        try
+        {
+            var latest = await UpdateService.GetLatestAsync();
+            if (latest is not { } release)
+            {
+                StatusText.Text = "未能获取最新版本信息";
+                MessageBox.Show(this, "未能获取最新版本信息，请检查网络连接后重试。", "检查更新",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var isNewer = Version.TryParse(release.Tag.TrimStart('v', 'V'), out var latestVersion) &&
+                          Version.TryParse(AppInfo.Version, out var currentVersion) &&
+                          latestVersion > currentVersion;
+            if (isNewer)
+            {
+                StatusText.Text = $"发现新版本 {release.Tag}";
+                var answer = MessageBox.Show(this,
+                    $"发现新版本 {release.Tag}（当前版本 v{AppInfo.Version}）。\n\n是否打开 GitHub Release 页面下载便携包？",
+                    "检查更新", MessageBoxButton.YesNo, MessageBoxImage.Information);
+                if (answer == MessageBoxResult.Yes)
+                {
+                    Process.Start(new ProcessStartInfo(release.Url) { UseShellExecute = true });
+                    StatusText.Text = $"已在浏览器打开发布页面：{release.Tag}";
+                }
+            }
+            else
+            {
+                StatusText.Text = $"当前已是最新版本 v{AppInfo.Version}";
+                MessageBox.Show(this, $"当前已是最新版本 v{AppInfo.Version}。", "检查更新",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "检查更新失败";
+            MessageBox.Show(this, $"检查更新失败：\n{ex.Message}", "检查更新",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            CheckUpdateButton.IsEnabled = true;
+        }
+    }
+
     private async void ExecuteAction(string actionId)
     {
         try
@@ -492,9 +545,7 @@ public partial class SettingsGuideWindow : Window
                     Process.Start(new ProcessStartInfo("https://github.com/" + AppInfo.Repository) { UseShellExecute = true });
                     break;
                 case "check_updates":
-                    StatusText.Text = "正在检查更新…";
-                    var latest = await UpdateService.GetLatestAsync();
-                    StatusText.Text = latest is { } release ? $"最新版本：{release.Tag}" : "未能获取最新版本信息";
+                    await CheckForUpdatesInteractiveAsync();
                     break;
                 case "keyboard_shortcuts":
                     MessageBox.Show(this,
