@@ -42,6 +42,13 @@ namespace OwnVocalRemover
         public bool SaveIntermediateOutput { get; set; } = false;
 
         /// <summary>
+        /// Ensemble weight for this model in the average (1–10, like UVR6 model weights).
+        /// A weight of 2 counts the same as adding this model's result twice.
+        /// Only used by the averaging pipeline; must be greater than zero.
+        /// </summary>
+        public float Weight { get; set; } = 1.0f;
+
+        /// <summary>
         /// Specifies what this model outputs (Vocals or Instrumental).
         /// If null, the system will try to auto-detect from model metadata or filename.
         /// Default is Instrumental (most common for UVR models)

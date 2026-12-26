@@ -1,6 +1,6 @@
 # UVR Studio — Native (C# / WPF / ONNX)
 
-This is a fully native Windows version: **C# .NET 10 + WPF + ONNX Runtime**, no Python and no UVR backend process. The UI is **Simplified Chinese** (Microsoft YaHei UI).
+This is a fully native Windows version: **C# .NET 10 + WPF + ONNX Runtime**. By default it uses no Python and no UVR backend process; optional official UVR6 Python backend support (`UVR_CLI.exe`) is available for architectures not yet implemented natively. The UI is **Simplified Chinese** (Microsoft YaHei UI).
 
 It uses the public **MIT-licensed** [`OwnVocalRemover`](https://github.com/ModernMube/OwnVocalRemover) library, which implements the UVR MDX-Net and HTDemucs ONNX pipelines (STFT, chunking, overlap-add) in C#. Audio I/O and waveform analysis use NAudio.
 
@@ -101,8 +101,16 @@ Screenshots: `settings-advanced-light.png`, `wpf-4stem-settings.png`, `sample-vo
 - Native file picker and drag-and-drop
 - Real waveform and duration from NAudio
 - Model list from local + downloaded model folders
-- In-app model manager: download, cancel, delete, open folder
-- Runs `SimpleAudioSeparationService` (MDX 2-stem) or `HTDemucsAudioSeparator` (4-stem) in-process on a background task
+- Workflow selector: single-model **Separation** or **Ensemble** (weighted average of 2+ MDX-Net models, weights 1–10)
+- Download Center: official UVR6-style filter row (Model Family, Use Case, Sort By, Search with placeholder), full official v6.0.3 catalog (171 models across VR/MDX-Net/MDX23C/Roformer/SCNet/Demucs/Apollo/... families) merged with native ONNX models (182 rows); unsupported architectures show a clear native-engine limitation prompt when clicked; Show installed models, View Details dialog, local ONNX import, install from URL
+- Settings Guide window (gear icon): all 14 UVR6 v6.0.3 settings pages and all 256 official setting keys/defaults (General, VR, MDX, Roformer, Demucs, Ensemble, Secondary Models, Pre-process, Align, Time Stretch & Pitch, other tools, logs), per-page reset and reset-all, persisted to settings.json
+- Output levels wired to actual output files: Normalize Output (Linked / Per Stem) and sample-peak Limiter; current process method and audio tool choice are also persisted
+- Settings are wired into the run where supported: GPU Conversion, Sample Mode and duration, Save to Input Path, light/dark theme choice, audio-tool default rate/pitch
+- Official UVR6 Python backend: auto-detects official `UVR_CLI.exe` (or `uvr6_cli_path` / `UVR6_CLI` / `UVR6_HOME`), main window backend selector runs installed VR / MDX-Net family / Demucs models through `UVR_CLI separate`; stop button cancels the official backend process; unsupported Download Center models offer to open official UVR6 GUI for installation, then can be used through the backend selector. Audio-tool models (Apollo, MedleyVox, UniverSR, AudioSR, etc.) are not part of UVR_CLI separation and show a clear prompt to use the official GUI.
+- Automated self-test project: `native/UvrNative.Tests` (`dotnet run --project native/UvrNative.Tests -c Release`)
+- Native BS-Roformer ONNX pipeline: `BSRoformerSeparator` exports the band-split + transformer + mask-estimator core to ONNX and implements STFT/iSTFT, complex mask multiplication and chunk overlap-add in C#. Place `bs_roformer_1297_core.onnx` in `native/models` and choose “BS-Roformer（原生 ONNX）” as the processing method. SubRoformer's waveform sub-band frontend is not ported yet; use the official UVR6 Python backend for it.
+- Audio Tools window (sidebar music icon): Manual Ensemble weighted mix, WSOLA Time Stretch, Change Pitch (with optional duration preservation; UVR6 default rate 0.75 and pitch +2 semitones)
+- Runs `SimpleAudioSeparationService` (MDX 2-stem), `MultiModelAudioSeparator` (Ensemble), or `HTDemucsAudioSeparator` (4-stem) in-process on a background task
 - Progress percentage and status
 - 2-stem output: `*_vocals.wav`, `*_music.wav`
 - 4-stem output: `*_vocals.wav`, `*_drums.wav`, `*_bass.wav`, `*_other.wav`
@@ -111,29 +119,50 @@ Screenshots: `settings-advanced-light.png`, `wpf-4stem-settings.png`, `sample-vo
 - Fluent controls (ComboBox, slider, checkbox, cards) with dark/light theme
 - Simplified Chinese interface
 
-## Native CLI (proof / batch use)
+## Native CLI
 
 ```powershell
-# 2-stem MDX
-dotnet run --project native\UvrNative.Cli -c Release -- `
-  "E:\UVR5\gui_data\complete_chime.wav" `
-  "E:\UVR5\native\models\Kim_Vocal_2.onnx" `
-  "E:\UVR5\native\out"
+# List installed models (add --catalog for the full download catalog)
+dotnet run --project native\UvrNative.Cli -c Release -- list-models
+
+# Single MDX model
+dotnet run --project native\UvrNative.Cli -c Release -- separate `
+  --input "E:\UVR5\gui_data\complete_chime.wav" `
+  --model "Kim Vocal 2" --output "E:\UVR5\native\out"
+
+# Ensemble: repeat --model and --weight (weights 1–10)
+dotnet run --project native\UvrNative.Cli -c Release -- separate `
+  --input "E:\UVR5\gui_data\complete_chime.wav" `
+  --model "Kim Vocal 2" --weight 2 `
+  --model "UVR-MDX-NET Voc FT" --weight 1 `
+  --output "E:\UVR5\native\out-ensemble"
 
 # 4-stem HTDemucs
-dotnet run --project native\UvrNative.Cli -c Release -- --demucs `
-  "E:\UVR5\gui_data\complete_chime.wav" `
-  "%LOCALAPPDATA%\UVR Studio\models\htdemucs.onnx" `
-  "E:\UVR5\native\out-4stem"
+dotnet run --project native\UvrNative.Cli -c Release -- separate `
+  --input "E:\UVR5\gui_data\complete_chime.wav" `
+  --model htdemucs.onnx --output "E:\UVR5\native\out-4stem"
+
+# Audio Tools: weighted mix, time stretch, pitch shift
+dotnet run --project native\UvrNative.Cli -c Release -- mix `
+  --input first.wav --weight 2 --input second.wav --weight 1 --output out.wav
+
+dotnet run --project native\UvrNative.Cli -c Release -- stretch `
+  --input song.wav --ratio 1.25 --output stretched.wav
+
+dotnet run --project native\UvrNative.Cli -c Release -- pitch `
+  --input song.wav --semitones 3 --output pitch.wav
 ```
+
+The legacy positional form (`input [model] [output]`) and `--demucs` are still accepted.
 
 ## Project layout
 
 ```
 native/
-  UvrNative.App/        # WPF UI + in-process separation + SettingsStore
-  UvrNative.Cli/        # Native console proof
-  OwnVocalRemover/      # MIT C# library (cloned source)
+  UvrNative.App/        # WPF UI + in-process separation + dialogs
+  UvrNative.Core/       # Shared model catalog, locator, settings, app info
+  UvrNative.Cli/        # Native CLI (list-models / separate / ensemble)
+  OwnVocalRemover/      # MIT C# library (cloned source, weighted ensemble support added)
   models/               # ONNX weights (not committed)
   out/                  # CLI output (not committed)
 ```
@@ -144,7 +173,11 @@ native/
 - The UI switches between 2-stem and 4-stem layouts based on the selected model (`htdemucs.onnx` = 4-stem).
 - CPU inference by default. GPU requires the CUDA ONNX Runtime provider and a compatible setup.
 - No cancel button for separation yet (the library has no cancellation token). Model downloads can be cancelled.
-- Not packaged as an installer/single-file exe yet; run from the build output for now.
+- Ensemble currently supports MDX-Net 2-stem models only; HTDemucs cannot be mixed into an ensemble yet.
+- Audio Tools currently cover Manual Ensemble, Time Stretch and Change Pitch. Key & Tempo Match, Align Inputs, Apollo Restore, Audio to MIDI, Upscale and other UVR6 tools are not ported yet.
+- UVR6 v6.0.3 feature parity is incremental: Ensemble, Download Center, CLI, core Audio Tools and the full Settings Guide are in v0.7.0. Inference for new architectures (Roformer/MDX23C/VR/SCNet) and the remaining Audio Tools is not ported yet; their official settings keys and defaults are still stored and editable.
+- Theme setting maps to the native light/dark palette by name family; the full 22-theme color palettes are not ported yet.
+- Portable single-file Windows builds (UVR Studio.exe, self-contained) are produced by GitHub Releases; see the root README.
 - **ONNX Runtime is pinned to 1.20.1.** The HTDemucs ONNX model crashes natively with 1.26.0 on this machine; 1.20.1 loads and runs it. MDX models work with the same pin.
 - HTDemucs uses the Chinese-accessible HF mirror (`hf-mirror.com`) because direct HuggingFace access is unavailable here.
 

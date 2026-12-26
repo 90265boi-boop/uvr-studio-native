@@ -8,6 +8,9 @@ public partial class App : Application
     {
         SettingsStore.Load();
         var dark = WindowsEffects.AppsUseDark();
+        var settingsTheme = SettingsStore.GetString("ui_theme", "");
+        if (!string.IsNullOrWhiteSpace(settingsTheme))
+            dark = !SettingsSchema.IsLightTheme(settingsTheme);
         var theme = Environment.GetEnvironmentVariable("UVR_UI_THEME")?.ToLowerInvariant();
         if (theme == "dark") dark = true;
         else if (theme == "light") dark = false;

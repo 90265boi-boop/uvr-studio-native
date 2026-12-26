@@ -90,6 +90,11 @@ namespace OwnVocalRemover
                 }
             }
 
+            float totalWeight = 0f;
+            foreach (var session in _modelSessions)
+                totalWeight += NormalizeWeight(session.Info.Weight);
+            if (totalWeight <= 0f) totalWeight = _modelSessions.Count;
+
             int processedFrames = 0;
             int chunkIndex = 0;
             int totalChunks = (int)Math.Ceiling((double)totalFrames / chunkSize);
@@ -177,12 +182,13 @@ namespace OwnVocalRemover
                                 vocals[ch, i] = originalChunk[ch, i] - processedChunk[ch, i];
                     }
 
+                    float modelWeight = NormalizeWeight(modelSession.Info.Weight);
                     for (int ch = 0; ch < 2; ch++)
                     {
                         for (int i = 0; i < currentChunkSize; i++)
                         {
-                            vocalsAccumulator[ch, i] += vocals[ch, i];
-                            instrumentalAccumulator[ch, i] += instrumental[ch, i];
+                            vocalsAccumulator[ch, i] += vocals[ch, i] * modelWeight;
+                            instrumentalAccumulator[ch, i] += instrumental[ch, i] * modelWeight;
                         }
                     }
 
@@ -213,8 +219,7 @@ namespace OwnVocalRemover
                     });
                 }
 
-                // Average results from all models
-                float modelCount = (float)_modelSessions.Count;
+                // Weighted average of results from all models (UVR6-style model weights)
                 for (int ch = 0; ch < 2; ch++)
                 {
                     for (int i = 0; i < currentChunkSize; i++)
@@ -222,8 +227,8 @@ namespace OwnVocalRemover
                         int outIdx = processedFrames + i;
                         if (outIdx < totalFrames)
                         {
-                            vocalsOutput[ch, outIdx] = vocalsAccumulator[ch, i] / modelCount;
-                            finalOutput[ch, outIdx] = instrumentalAccumulator[ch, i] / modelCount;
+                            vocalsOutput[ch, outIdx] = vocalsAccumulator[ch, i] / totalWeight;
+                            finalOutput[ch, outIdx] = instrumentalAccumulator[ch, i] / totalWeight;
                         }
                     }
                 }
@@ -285,6 +290,12 @@ namespace OwnVocalRemover
         #endregion
 
         #region Private Methods - Model Processing
+
+        private static float NormalizeWeight(float weight)
+        {
+            if (float.IsNaN(weight) || float.IsInfinity(weight) || weight <= 0f) return 1f;
+            return weight;
+        }
 
         /// <summary>
         /// Process a single audio chunk through a model

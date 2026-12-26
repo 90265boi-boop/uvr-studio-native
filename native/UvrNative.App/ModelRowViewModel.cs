@@ -17,6 +17,24 @@ public sealed class ModelRowViewModel : INotifyPropertyChanged
     public string FileName => Info.FileName;
     public string Description => Info.Description;
     public string Url => ModelCatalog.UrlFor(Info);
+    public string Family => ModelCatalog.FamilyOf(Info);
+    public string Network => ModelCatalog.NetworkOf(Info);
+    public string Author => ModelCatalog.AuthorOf(Info);
+    public string License => ModelCatalog.LicenseOf(Info);
+    public string UseCaseText => ModelCatalog.UseCaseText(Info);
+    public string Details => string.IsNullOrWhiteSpace(Info.Details)
+        ? Info.Description + "\n\n模型权重归原作者所有，分发前请确认模型作者许可。"
+        : Info.Details;
+    public string SourceUrl => !string.IsNullOrWhiteSpace(Info.SourceUrl) ? Info.SourceUrl : Url;
+    public bool SupportedByNative => Info.SupportedByNative;
+    public string UnsupportedReason => Info.UnsupportedReason;
+    public IReadOnlyList<string> UseCases => ModelCatalog.UseCasesOf(Info);
+    public string MetaLine => $"{Family} · {UseCaseText} · {Author} · 许可证：{License}";
+    public string SearchText => string.Join(" ", new[]
+    {
+        Name, FileName, Description, Family, Network, Author, License,
+        UseCaseText, Details, Url, SourceUrl, Info.ModelType, UnsupportedReason,
+    });
 
     public string? LocalPath { get; private set; }
     public CancellationTokenSource? Cancellation { get; set; }
@@ -53,7 +71,7 @@ public sealed class ModelRowViewModel : INotifyPropertyChanged
         private set { _status = value; Notify(); }
     }
 
-    public string ActionText => IsDownloading ? "取消" : IsInstalled ? "已安装" : "下载";
+    public string ActionText => IsDownloading ? "取消" : IsInstalled ? "已安装" : SupportedByNative ? "下载" : "不支持";
     public bool ActionEnabled => IsDownloading || !IsInstalled;
     public Visibility DeleteVisibility => CanDelete ? Visibility.Visible : Visibility.Collapsed;
     public Visibility ProgressVisibility => IsDownloading ? Visibility.Visible : Visibility.Collapsed;
@@ -71,7 +89,7 @@ public sealed class ModelRowViewModel : INotifyPropertyChanged
         else
         {
             Progress = 0;
-            Status = "未安装";
+            Status = SupportedByNative ? "未安装" : "原生引擎暂不支持（点击按钮查看原因）";
         }
         Notify(nameof(DeleteVisibility));
     }

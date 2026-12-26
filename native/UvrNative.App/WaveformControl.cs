@@ -22,7 +22,15 @@ public sealed class WaveformControl : FrameworkElement
         if (w <= 0 || h <= 0)
             return;
 
-        var peaks = _peaks.Length > 0 ? _peaks : Placeholder(72);
+        if (_peaks.Length == 0)
+        {
+            dc.PushOpacity(0.25);
+            dc.DrawRoundedRectangle(BarBrush, null, new Rect(0, Math.Max(0, h / 2.0 - 1), w, 2), 1, 1);
+            dc.Pop();
+            return;
+        }
+
+        var peaks = _peaks;
         var n = peaks.Length;
         var gap = Math.Max(1.0, w / (n * 3.2));
         var barW = Math.Max(1.0, (w - gap * (n - 1)) / n);
@@ -36,15 +44,5 @@ public sealed class WaveformControl : FrameworkElement
         }
     }
 
-    private static float[] Placeholder(int count)
-    {
-        var result = new float[count];
-        for (var i = 0; i < count; i++)
-        {
-            var env = Math.Sin(i / (double)(count - 1) * Math.PI);
-            var noise = Math.Abs(Math.Sin(i * 12.9898) * 43758.5453) % 1.0;
-            result[i] = (float)(0.16 + env * (0.34 + noise * 0.46));
-        }
-        return result;
-    }
 }
+

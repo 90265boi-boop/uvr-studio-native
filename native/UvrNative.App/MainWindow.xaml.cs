@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -28,12 +29,23 @@ public partial class MainWindow : Window
     private string? _argShot;
     private string? _argManagerShot;
     private string? _argSettingsShot;
+    private string? _argToolsShot;
     private string? _argDownload;
     private int? _argShotDelay;
     private bool _argAuto;
     private bool _argSample;
     private bool _argVocalsOnly;
     private bool _argInstrumentalOnly;
+    private bool _ensembleMode;
+    private bool _backendMode;
+    private bool _suppressBackend;
+    private CancellationTokenSource? _runCts;
+    private int _sampleSeconds = 30;
+    private List<EnsembleSelection> _ensembleSelection = new();
+    private List<Uvr6BackendModel> _backendModels = new();
+    private string? _argWorkflow;
+    private string? _argEnsemble;
+    private string? _argBackend;
 
     public MainWindow()
     {
@@ -71,6 +83,9 @@ public partial class MainWindow : Window
                 case "--settings-shot" when i + 1 < args.Length:
                     _argSettingsShot = args[++i];
                     break;
+                case "--tools-shot" when i + 1 < args.Length:
+                    _argToolsShot = args[++i];
+                    break;
                 case "--download" when i + 1 < args.Length:
                     _argDownload = args[++i];
                     break;
@@ -88,6 +103,15 @@ public partial class MainWindow : Window
                     break;
                 case "--instrumental-only":
                     _argInstrumentalOnly = true;
+                    break;
+                case "--workflow" when i + 1 < args.Length:
+                    _argWorkflow = args[++i];
+                    break;
+                case "--ensemble" when i + 1 < args.Length:
+                    _argEnsemble = args[++i];
+                    break;
+                case "--backend" when i + 1 < args.Length:
+                    _argBackend = args[++i];
                     break;
             }
         }
@@ -126,20 +150,66 @@ public partial class MainWindow : Window
         foreach (var seconds in new[] { 5, 10, 15, 20, 30 })
             ChunkCombo.Items.Add(seconds);
         ChunkCombo.SelectedItem = 15;
-        SampleModeCheck.IsChecked = _argSample;
+        _sampleSeconds = Math.Clamp(SettingsStore.GetInt("model_sample_mode_duration", 30), 1, 120);
+        SampleModeCheck.Content = $"试听 {_sampleSeconds} 秒";
+        SampleModeCheck.IsChecked = _argSample || SettingsStore.GetBool("model_sample_mode", false);
+        GpuCheck.IsChecked = SettingsStore.GetBool("is_gpu_conversion", true);
         VocalsOnlyCheck.IsChecked = _argVocalsOnly;
         InstrumentalOnlyCheck.IsChecked = _argInstrumentalOnly;
 
-        if (!string.IsNullOrWhiteSpace(_argModel) &&
-            _argModel.Contains("htdemucs", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(_argBackend) && !string.IsNullOrWhiteSpace(_argModel))
         {
-            _suppressProcess = true;
-            ProcessCombo.SelectedIndex = 1;
-            _suppressProcess = false;
+            if (_argModel.Contains("htdemucs", StringComparison.OrdinalIgnoreCase))
+            {
+                _suppressProcess = true;
+                ProcessCombo.SelectedIndex = 1;
+                _suppressProcess = false;
+            }
+            else if (ModelCatalog.IsBSRoformer(_argModel))
+            {
+                _suppressProcess = true;
+                ProcessCombo.SelectedIndex = 2;
+                _suppressProcess = false;
+            }
         }
+
+        if (string.Equals(_argWorkflow, "ensemble", StringComparison.OrdinalIgnoreCase) ||
+            !string.IsNullOrWhiteSpace(_argEnsemble))
+        {
+            WorkflowCombo.SelectedIndex = 1;
+            if (!string.IsNullOrWhiteSpace(_argEnsemble))
+            {
+                foreach (var token in _argEnsemble.Split(new[] { ',', ';', '|' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var parts = token.Trim().Split('*', 2);
+                    var wanted = parts[0].Trim();
+                    var weight = parts.Length > 1 && int.TryParse(parts[1], out var w) ? Math.Clamp(w, 1, 10) : 1;
+                    var file = File.Exists(wanted) ? wanted : ModelLocator.Find(wanted) ?? ModelLocator.Find(wanted + ".onnx");
+                    if (string.IsNullOrWhiteSpace(file))
+                    {
+                        file = ModelLocator.FindAll().FirstOrDefault(f =>
+                            ModelCatalog.DisplayNameForFile(f).Equals(wanted, StringComparison.OrdinalIgnoreCase) ||
+                            Path.GetFileNameWithoutExtension(f).Equals(wanted, StringComparison.OrdinalIgnoreCase) ||
+                            ModelCatalog.DisplayNameForFile(f).Contains(wanted, StringComparison.OrdinalIgnoreCase));
+                    }
+                    if (string.IsNullOrWhiteSpace(file) || ModelCatalog.IsDemucs(file)) continue;
+                    _ensembleSelection.Add(new EnsembleSelection(ModelCatalog.DisplayNameForFile(file), file,
+                        ModelCatalog.IsInstrumental(file), weight));
+                }
+            }
+        }
+        UpdateWorkflowUi();
 
         Log("window loaded");
         LoadModels();
+        UpdateFormatLabel();
+        if (string.Equals(_argBackend, "uvr6", StringComparison.OrdinalIgnoreCase))
+        {
+            _suppressBackend = true;
+            BackendCombo.SelectedIndex = 1;
+            _suppressBackend = false;
+            await SetBackendModeAsync(true, _argModel);
+        }
         Log($"models={ModelCombo.Items.Count} selected={ModelCombo.SelectedItem}");
         _ = CheckForUpdatesAsync();
 
@@ -152,12 +222,22 @@ public partial class MainWindow : Window
 
         if (!string.IsNullOrWhiteSpace(_argSettingsShot))
         {
-            var settings = new SettingsWindow(_outputDir ?? SettingsStore.Current.OutputDirectory,
-                SettingsStore.Current.ModelDirectory) { Owner = this };
+            var settings = new SettingsGuideWindow { Owner = this };
             settings.Show();
-            await Task.Delay(800);
+            await Task.Delay(900);
             CaptureWindow(settings, _argSettingsShot);
             settings.Close();
+            Close();
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_argToolsShot))
+        {
+            var tools = new AudioToolsWindow { Owner = this };
+            tools.Show();
+            await Task.Delay(800);
+            CaptureWindow(tools, _argToolsShot);
+            tools.Close();
             Close();
             return;
         }
@@ -196,16 +276,25 @@ public partial class MainWindow : Window
 
     private void LoadModels(string? preferredFileName = null)
     {
+        if (_backendMode) return;
         var previous = (ModelCombo.SelectedItem as ModelItem)?.FilePath;
         ModelCombo.Items.Clear();
-        var wantDemucs = ProcessCombo.SelectedIndex == 1;
+        var methodIndex = ProcessCombo.SelectedIndex;
         var models = ModelLocator.FindAll()
-            .Where(file => Path.GetFileName(file).Contains("htdemucs", StringComparison.OrdinalIgnoreCase) == wantDemucs)
+            .Where(file => methodIndex switch
+            {
+                1 => Path.GetFileName(file).Contains("htdemucs", StringComparison.OrdinalIgnoreCase),
+                2 => ModelCatalog.IsBSRoformer(file),
+                _ => !Path.GetFileName(file).Contains("htdemucs", StringComparison.OrdinalIgnoreCase) &&
+                     !ModelCatalog.IsBSRoformer(file) && !ModelCatalog.IsSubRoformer(file),
+            })
             .ToList();
         if (models.Count == 0)
         {
-            ModelCombo.Items.Add(new ModelItem(
-                wantDemucs ? "未找到 HTDemucs 模型" : "未找到 MDX-Net 模型", ""));
+            var emptyLabel = methodIndex == 1 ? "未找到 HTDemucs 模型" :
+                methodIndex == 2 ? "未找到 BS-Roformer 模型（请确认 native\\models 中有 bs_roformer_1297_core.onnx）" :
+                "未找到 MDX-Net 模型";
+            ModelCombo.Items.Add(new ModelItem(emptyLabel, ""));
             ModelCombo.SelectedIndex = 0;
             ModelCombo.IsEnabled = false;
             UpdateStemMode();
@@ -232,22 +321,166 @@ public partial class MainWindow : Window
         UpdateStemMode();
     }
 
-    private static string DisplayNameFor(string path)
+    private static string DisplayNameFor(string path) => ModelCatalog.DisplayNameForFile(path);
+
+    private void WorkflowCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        var file = Path.GetFileName(path);
-        return file.ToLowerInvariant() switch
+        if (!IsLoaded || _running || _backendMode) return;
+        UpdateWorkflowUi();
+        ResetOutputs();
+    }
+
+    private async void BackendCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || _running || _suppressBackend) return;
+        await SetBackendModeAsync(BackendCombo.SelectedIndex == 1, null);
+    }
+
+    private async Task SetBackendModeAsync(bool enabled, string? preferredModel)
+    {
+        if (enabled)
         {
-            "htdemucs.onnx" => "HTDemucs",
-            "kim_vocal_2.onnx" => "Kim Vocal 2",
-            "kim_inst.onnx" => "Kim Inst",
-            "uvr-mdx-net-voc_ft.onnx" => "UVR-MDX-NET Voc FT",
-            "uvr_mdxnet_main.onnx" => "UVR-MDX-NET Main",
-            "uvr-mdx-net-inst_hq_3.onnx" => "UVR-MDX-NET Inst HQ 3",
-            "uvr_mdxnet_kara_2.onnx" => "UVR-MDX-NET Karaoke 2",
-            "kuielab_a_vocals.onnx" => "Kuielab A Vocals",
-            "kuielab_a_other.onnx" => "Kuielab A Other",
-            _ => file,
-        };
+            var cli = Uvr6Backend.FindCliPath();
+            if (string.IsNullOrWhiteSpace(cli))
+            {
+                MessageBox.Show(this,
+                    "未找到官方 UVR6 后端（UVR_CLI.exe）。\n\n请先安装官方 UVR6 v6.0.3，或在设置文件中填写 uvr6_cli_path。",
+                    "官方 UVR6 后端", MessageBoxButton.OK, MessageBoxImage.Warning);
+                _suppressBackend = true;
+                BackendCombo.SelectedIndex = 0;
+                _suppressBackend = false;
+                return;
+            }
+            _backendMode = true;
+            WorkflowCombo.SelectedIndex = 0;
+            WorkflowCombo.IsEnabled = false;
+            EnsembleButton.IsEnabled = false;
+            LoadBackendModelsPlaceholder();
+            await LoadBackendModelsAsync(preferredModel);
+            Log($"backend mode enabled cli={cli} models={_backendModels.Count}");
+        }
+        else
+        {
+            _backendMode = false;
+            WorkflowCombo.IsEnabled = true;
+            UpdateWorkflowUi();
+            LoadModels();
+        }
+        ResetOutputs();
+        if (_inputPath != null) await LoadInputAsync(_inputPath);
+    }
+
+    private void LoadBackendModelsPlaceholder()
+    {
+        ModelCombo.Items.Clear();
+        ModelCombo.Items.Add(new ModelItem("正在读取官方 UVR6 模型列表…", ""));
+        ModelCombo.SelectedIndex = 0;
+        ModelCombo.IsEnabled = false;
+    }
+
+    private async Task LoadBackendModelsAsync(string? preferredModel)
+    {
+        LoadBackendModelsPlaceholder();
+        var (models, error) = await Uvr6Backend.ListModelsAsync();
+        if (!_backendMode) return;
+        _backendModels = models;
+        ModelCombo.Items.Clear();
+        if (!string.IsNullOrWhiteSpace(error))
+        {
+            ModelCombo.Items.Add(new ModelItem("官方后端不可用", ""));
+            ModelCombo.SelectedIndex = 0;
+            ModelCombo.IsEnabled = false;
+            UpdateStemMode();
+            MessageBox.Show(this, "读取官方 UVR6 模型列表失败：\n" + error, "官方 UVR6 后端",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (models.Count == 0)
+        {
+            ModelCombo.Items.Add(new ModelItem("官方 UVR6 尚未安装模型", ""));
+            ModelCombo.SelectedIndex = 0;
+            ModelCombo.IsEnabled = false;
+            UpdateStemMode();
+            return;
+        }
+        foreach (var backendModel in models)
+        {
+            var label = $"{backendModel.Architecture} · {backendModel.Name}";
+            if (string.IsNullOrWhiteSpace(backendModel.Method)) label += "（CLI 不支持该工具）";
+            ModelCombo.Items.Add(new ModelItem(label, "") { BackendModel = backendModel });
+        }
+        ModelCombo.IsEnabled = true;
+        var selected = -1;
+        if (!string.IsNullOrWhiteSpace(preferredModel))
+        {
+            selected = models.FindIndex(m =>
+                m.Name.Equals(preferredModel, StringComparison.OrdinalIgnoreCase) ||
+                m.Name.Contains(preferredModel, StringComparison.OrdinalIgnoreCase) ||
+                $"{m.Architecture} · {m.Name}".Equals(preferredModel, StringComparison.OrdinalIgnoreCase));
+        }
+        if (selected < 0)
+            selected = models.FindIndex(m => m.Method == "mdx" && m.Name.Contains("Inst HQ 5", StringComparison.OrdinalIgnoreCase));
+        if (selected < 0) selected = 0;
+        ModelCombo.SelectedIndex = selected;
+        UpdateStemMode();
+    }
+
+    private void UpdateWorkflowUi()
+    {
+        if (EnsemblePanel == null) return;
+        _ensembleMode = !_backendMode && WorkflowCombo.SelectedIndex == 1;
+        if (_backendMode)
+        {
+            EnsemblePanel.Visibility = Visibility.Collapsed;
+            SingleModelPanel.Visibility = Visibility.Visible;
+            ProcessMethodPanel.Visibility = Visibility.Visible;
+            ModelCombo.IsEnabled = true;
+            ProcessCombo.IsEnabled = false;
+            ModelSectionLabel.Text = "模型（官方 UVR6 后端）";
+            ModelManagerButton.ToolTip = "刷新官方 UVR6 已安装模型列表";
+            AutomationProperties.SetName(ModelManagerButton, "刷新官方 UVR6 模型列表");
+            return;
+        }
+        EnsemblePanel.Visibility = _ensembleMode ? Visibility.Visible : Visibility.Collapsed;
+        SingleModelPanel.Visibility = _ensembleMode ? Visibility.Collapsed : Visibility.Visible;
+        ProcessMethodPanel.Visibility = _ensembleMode ? Visibility.Collapsed : Visibility.Visible;
+        ModelCombo.IsEnabled = !_ensembleMode;
+        ProcessCombo.IsEnabled = !_ensembleMode;
+        ModelSectionLabel.Text = _ensembleMode ? "模型（合奏）" : "模型";
+        ModelManagerButton.ToolTip = "下载 / 管理模型";
+        AutomationProperties.SetName(ModelManagerButton, "下载或管理模型");
+        if (WorkflowCombo.SelectedIndex >= 0)
+        {
+            var method = _ensembleMode ? "Ensemble Mode" : ProcessCombo.SelectedIndex switch
+            {
+                1 => "Demucs",
+                2 => "BS-Roformer",
+                _ => "MDX-Net",
+            };
+            SettingsStore.SetValue("chosen_process_method", method);
+            SettingsStore.SetValue("chosen_audio_tool", _ensembleMode ? "Manual Ensemble" : SettingsStore.GetString("chosen_audio_tool", "Manual Ensemble"));
+            SettingsStore.Save();
+        }
+        if (_ensembleSelection.Count == 0)
+        {
+            EnsembleSummary.Text = "未选择合奏模型（需要至少 2 个已安装模型）";
+        }
+        else
+        {
+            EnsembleSummary.Text = string.Join(" + ", _ensembleSelection.Select(s => s.Weight > 1 ? $"{s.Name} ×{s.Weight}" : s.Name));
+        }
+    }
+
+    private void EnsembleButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_running) return;
+        var dialog = new EnsembleWindow(_ensembleSelection) { Owner = this };
+        if (dialog.ShowDialog() == true)
+        {
+            _ensembleSelection = dialog.SelectedModels;
+            UpdateWorkflowUi();
+            ResetOutputs();
+        }
     }
 
     private void ModelCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -259,7 +492,7 @@ public partial class MainWindow : Window
 
     private void ProcessCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!IsLoaded || _suppressProcess || _running) return;
+        if (!IsLoaded || _suppressProcess || _running || _backendMode) return;
         LoadModels();
     }
 
@@ -302,6 +535,11 @@ public partial class MainWindow : Window
 
     private void ModelManagerButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_backendMode)
+        {
+            _ = LoadBackendModelsAsync(null);
+            return;
+        }
         var dialog = new ModelManagerWindow { Owner = this };
         dialog.ShowDialog();
         if (!string.IsNullOrWhiteSpace(dialog.SelectedModel))
@@ -310,7 +548,15 @@ public partial class MainWindow : Window
             ProcessCombo.SelectedIndex = dialog.SelectedModel.Contains("htdemucs", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
             _suppressProcess = false;
         }
-        LoadModels(dialog.SelectedModel);
+        if (_backendMode)
+            _ = LoadBackendModelsAsync(null);
+        else
+            if (!string.IsNullOrWhiteSpace(dialog.SelectedModel))
+        {
+            if (ModelCatalog.IsBSRoformer(dialog.SelectedModel)) ProcessCombo.SelectedIndex = 2;
+            LoadModels(dialog.SelectedModel);
+        }
+        else LoadModels();
     }
 
     private void NavSeparate_Click(object sender, RoutedEventArgs e)
@@ -326,6 +572,14 @@ public partial class MainWindow : Window
     private void NavFiles_Click(object sender, RoutedEventArgs e) => OpenOutputFolder();
 
     private void NavModels_Click(object sender, RoutedEventArgs e) => ModelManagerButton_Click(sender, e);
+
+    private void NavAudioTools_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new AudioToolsWindow { Owner = this };
+        dialog.ShowDialog();
+        if (_backendMode) _ = LoadBackendModelsAsync(null);
+        else LoadModels();
+    }
 
     private async Task CheckForUpdatesAsync()
     {
@@ -359,14 +613,42 @@ public partial class MainWindow : Window
 
     private void NavSettings_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new SettingsWindow(_outputDir ?? SettingsStore.Current.OutputDirectory,
-            SettingsStore.Current.ModelDirectory) { Owner = this };
-        if (dialog.ShowDialog() == true)
+        var dialog = new SettingsGuideWindow { Owner = this };
+        dialog.ShowDialog();
+        _outputDir = SettingsStore.Current.OutputDirectory;
+        OutputPathText.Text = _outputDir;
+        UpdateFormatLabel();
+        _sampleSeconds = Math.Clamp(SettingsStore.GetInt("model_sample_mode_duration", 30), 1, 120);
+        SampleModeCheck.Content = $"试听 {_sampleSeconds} 秒";
+        GpuCheck.IsChecked = SettingsStore.GetBool("is_gpu_conversion", true);
+        SampleModeCheck.IsChecked = SettingsStore.GetBool("model_sample_mode", false);
+        if (_backendMode) _ = LoadBackendModelsAsync(null);
+        else LoadModels();
+    }
+
+    private void UpdateFormatLabel()
+    {
+        if (FormatText == null) return;
+        FormatText.Text = SettingsStore.GetBool("is_save_to_input_path", false)
+            ? "WAV · 44.1 kHz · 保存到输入目录"
+            : "WAV · 44.1 kHz";
+    }
+
+    private void StopButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_running) return;
+        if (!_backendMode)
         {
-            _outputDir = SettingsStore.Current.OutputDirectory;
-            OutputPathText.Text = _outputDir;
-            LoadModels();
+            MessageBox.Show(this, "原生 ONNX 引擎暂不支持中途停止，请等待当前处理完成。", "UVR Studio",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
         }
+        if (SettingsStore.GetBool("is_confirm_stop", true) &&
+            MessageBox.Show(this, "确定要停止官方 UVR6 后端的当前处理吗？", "停止处理",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+        _runCts?.Cancel();
+        StatusText.Text = "正在停止官方后端…";
     }
 
     private void OpenOutputFolder()
@@ -477,19 +759,59 @@ public partial class MainWindow : Window
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        if (ModelCombo.SelectedItem is not ModelItem { FilePath.Length: > 0 } model)
+        ModelItem? model = null;
+        if (_backendMode)
         {
-            MessageBox.Show(this, "没有可用的 ONNX 模型。", "UVR Studio",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            if (ModelCombo.SelectedItem is not ModelItem { BackendModel: { } backendSelection } backendItem)
+            {
+                MessageBox.Show(this, "请先选择已安装的官方 UVR6 模型。", "官方 UVR6 后端",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(backendSelection.Method))
+            {
+                MessageBox.Show(this,
+                    $"官方 UVR_CLI 的命令行分离只支持 VR、MDX-Net（含 Roformer 等）与 Demucs，当前模型属于「{backendSelection.Architecture}」工具模型，无法通过 CLI 分离运行。\n\n请在官方 UVR6 窗口中运行该工具。",
+                    "官方 UVR6 后端", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            model = backendItem;
+        }
+        else if (_ensembleMode)
+        {
+            _ensembleSelection = _ensembleSelection.Where(s => File.Exists(s.FilePath)).ToList();
+            if (_ensembleSelection.Count < 2)
+            {
+                MessageBox.Show(this, "Ensemble 合并需要至少 2 个已安装的 MDX-Net 模型，请点击“选择模型”。", "UVR Studio",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                UpdateWorkflowUi();
+                return;
+            }
+        }
+        else
+        {
+            if (ModelCombo.SelectedItem is not ModelItem { FilePath.Length: > 0 } selectedModel)
+            {
+                MessageBox.Show(this, "没有可用的 ONNX 模型。", "UVR Studio",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            model = selectedModel;
         }
         if (string.IsNullOrWhiteSpace(_outputDir)) return;
 
         _running = true;
+        _runCts?.Dispose();
+        _runCts = new CancellationTokenSource();
         PrimaryButton.IsEnabled = false;
-        PrimaryButton.Content = "分离中…";
+        PrimaryButton.Content = _ensembleMode ? "合并中…" : "分离中…";
+        StopButton.Visibility = Visibility.Visible;
+        StopButton.IsEnabled = true;
         ModelCombo.IsEnabled = false;
         ProcessCombo.IsEnabled = false;
+        WorkflowCombo.IsEnabled = false;
+        BackendCombo.IsEnabled = false;
+        EnsembleButton.IsEnabled = false;
         ProgressBar.Visibility = Visibility.Visible;
         ProgressBar.Value = 0;
         StatusText.Visibility = Visibility.Visible;
@@ -500,7 +822,7 @@ public partial class MainWindow : Window
 
         var disableNoise = NoiseCheck.IsChecked != true;
         var chunkSize = ChunkCombo.SelectedItem is int selectedChunk ? selectedChunk : 15;
-        var demucs = model.StemCount == 4;
+        var demucs = model?.StemCount == 4;
         var overlap = OverlapCombo.SelectedItem is int overlapValue ? overlapValue : 8;
         var margin = (int)Math.Round(overlap * 44100.0 / 8.0);
         var enableGpu = GpuCheck.IsChecked == true;
@@ -510,6 +832,10 @@ public partial class MainWindow : Window
         string? sampleInput = null;
         var jobInput = _inputPath!;
         var outputDuration = _inputDuration;
+        var runOutputDir = SettingsStore.GetBool("is_save_to_input_path", false)
+            ? (Path.GetDirectoryName(_inputPath!) ?? _outputDir!)
+            : _outputDir!;
+        Directory.CreateDirectory(runOutputDir);
         var progress = new Progress<(double Percent, string Status)>(p =>
         {
             ProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
@@ -520,14 +846,152 @@ public partial class MainWindow : Window
         {
             if (sampleMode)
             {
-                sampleInput = await Task.Run(() => CreateSampleInput(_inputPath!, 30));
+                sampleInput = await Task.Run(() => CreateSampleInput(_inputPath!, _sampleSeconds));
                 jobInput = sampleInput;
-                outputDuration = TimeSpan.FromSeconds(Math.Min(30, _inputDuration.TotalSeconds));
+                outputDuration = TimeSpan.FromSeconds(Math.Min(_sampleSeconds, _inputDuration.TotalSeconds));
             }
 
-            Log($"separating input={jobInput} model={model.FilePath} output={_outputDir} demucs={demucs}");
-            if (demucs)
+            if (_backendMode)
             {
+                var backendModel = model!.BackendModel!;
+                var cliPath = Uvr6Backend.FindCliPath()!;
+                var startedAt = DateTime.Now;
+                var before = Directory.Exists(runOutputDir)
+                    ? Directory.GetFiles(runOutputDir, "*.wav").ToDictionary(
+                        p => p, p => File.GetLastWriteTimeUtc(p), StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+                Log($"backend separate cli={cliPath} input={jobInput} method={backendModel.Method} model={backendModel.Name} output={runOutputDir} gpu={enableGpu}");
+                ProgressBar.IsIndeterminate = true;
+                StatusText.Text = "官方后端处理中…";
+                var lastLine = "";
+                var exitCode = await Task.Run(() => Uvr6Backend.RunSeparateAsync(
+                    cliPath, jobInput, runOutputDir, backendModel.Method, backendModel.Name, enableGpu,
+                    line =>
+                    {
+                        lastLine = line;
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            StatusText.Text = line.Length > 38 ? line[..38] + "…" : line;
+                        });
+                    }, _runCts.Token));
+                ProgressBar.IsIndeterminate = false;
+                ProgressBar.Value = 100;
+                StatusText.Text = "100%";
+                if (exitCode != 0)
+                    throw new InvalidOperationException($"官方 UVR6 后端返回错误（退出码 {exitCode}）。\n{lastLine}");
+
+                var backendProduced = Directory.GetFiles(runOutputDir, "*.wav")
+                    .Where(p => !before.TryGetValue(p, out var oldTime) || File.GetLastWriteTimeUtc(p) > oldTime)
+                    .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (backendProduced.Count == 0)
+                    backendProduced = Directory.GetFiles(runOutputDir, "*.wav")
+                        .Where(p => File.GetLastWriteTimeUtc(p) >= startedAt.AddSeconds(-2))
+                        .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                Log("backend produced: " + string.Join(", ", backendProduced));
+                if (backendProduced.Count == 0)
+                    throw new InvalidOperationException("官方 UVR6 后端已完成，但输出目录中没有找到新的 WAV 文件。");
+
+                foreach (var row in AllStemRows()) row.Reset();
+                foreach (var file in backendProduced)
+                {
+                    var lower = Path.GetFileName(file).ToLowerInvariant();
+                    if (lower.Contains("vocal")) AssignPath(VocalsRow, file, outputDuration);
+                    else if (lower.Contains("drum")) AssignPath(DrumsRow, file, outputDuration);
+                    else if (lower.Contains("bass")) AssignPath(BassRow, file, outputDuration);
+                    else if (lower.Contains("other")) AssignPath(OtherRow, file, outputDuration);
+                    else AssignPath(InstrumentalRow, file, outputDuration);
+                }
+                if (string.IsNullOrWhiteSpace(VocalsRow.FilePath) && backendProduced.Count == 1 && !demucs)
+                    AssignPath(InstrumentalRow, backendProduced[0], outputDuration);
+
+                SetStemVisuals(true);
+                ApplyOnlyFilter(demucs, vocalsOnly, instrumentalOnly);
+                foreach (var row in AllStemRows().Where(r => !string.IsNullOrWhiteSpace(r.FilePath)))
+                    await LoadPeaksAsync(row);
+            }
+            else if (ModelCatalog.IsBSRoformer(model!.FilePath))
+            {
+                var activeModel = model!;
+                Log($"bs-roformer native input={jobInput} model={activeModel.FilePath} output={runOutputDir} gpu={enableGpu}");
+                var bsResult = await Task.Run(() =>
+                {
+                    using var service = new BSRoformerSeparator(activeModel.FilePath, enableGpu);
+                    var bsProgress = new Progress<double>(p =>
+                        ((IProgress<(double, string)>)progress).Report((p, "BS-Roformer 原生推理")));
+                    return service.Separate(jobInput, runOutputDir, bsProgress);
+                });
+                var bsVocals = bsResult.VocalsPath;
+                var bsInstrumental = bsResult.InstrumentalPath;
+                if (vocalsOnly && !instrumentalOnly)
+                {
+                    TryDelete(bsInstrumental);
+                    bsInstrumental = "";
+                }
+                else if (instrumentalOnly && !vocalsOnly)
+                {
+                    TryDelete(bsVocals);
+                    bsVocals = "";
+                }
+                AssignPath(VocalsRow, bsVocals, outputDuration);
+                AssignPath(InstrumentalRow, bsInstrumental, outputDuration);
+                SetStemVisuals(true);
+                ApplyOnlyFilter(false, vocalsOnly, instrumentalOnly);
+                await LoadPeaksAsync(VocalsRow);
+                await LoadPeaksAsync(InstrumentalRow);
+            }
+            else if (_ensembleMode)
+            {
+                var selections = _ensembleSelection.ToList();
+                Log($"ensemble input={jobInput} models={string.Join(",", selections.Select(s => $"{s.Name}x{s.Weight}"))} output={runOutputDir}");
+                var result = await Task.Run(() =>
+                {
+                    var options = new MultiModelSeparationOptions
+                    {
+                        Models = selections.Select(s => new MultiModelInfo
+                        {
+                            Name = s.Name,
+                            ModelPath = s.FilePath,
+                            Weight = s.Weight,
+                            OutputType = s.IsInstrumental ? ModelOutputType.Instrumental : ModelOutputType.Vocals,
+                        }).ToList(),
+                        OutputDirectory = runOutputDir,
+                        EnableGPU = enableGpu,
+                        ChunkSizeSeconds = chunkSize,
+                        Margin = margin,
+                    };
+                    using var service = new MultiModelAudioSeparator(options);
+                    service.ProgressChanged += (_, p) =>
+                        ((IProgress<(double, string)>)progress).Report((p.OverallProgress, p.Status));
+                    service.Initialize();
+                    return service.Separate(jobInput);
+                });
+
+                Log($"ensemble result vocals={result.VocalsPath} instrumental={result.InstrumentalPath}");
+                var ensembleVocals = result.VocalsPath;
+                var ensembleInstrumental = result.InstrumentalPath;
+                if (vocalsOnly && !instrumentalOnly)
+                {
+                    TryDelete(ensembleInstrumental);
+                    ensembleInstrumental = "";
+                }
+                else if (instrumentalOnly && !vocalsOnly)
+                {
+                    TryDelete(ensembleVocals);
+                    ensembleVocals = "";
+                }
+
+                AssignPath(VocalsRow, ensembleVocals, outputDuration);
+                AssignPath(InstrumentalRow, ensembleInstrumental, outputDuration);
+                SetStemVisuals(true);
+                ApplyOnlyFilter(false, vocalsOnly, instrumentalOnly);
+                await LoadPeaksAsync(VocalsRow);
+                await LoadPeaksAsync(InstrumentalRow);
+            }
+            else if (demucs)
+            {
+                var activeModel = model!;
                 var targetStems = HTDemucsStem.All;
                 if (vocalsOnly && !instrumentalOnly) targetStems = HTDemucsStem.Vocals;
                 else if (instrumentalOnly && !vocalsOnly)
@@ -537,8 +1001,8 @@ public partial class MainWindow : Window
                 {
                     var options = new HTDemucsSeparationOptions
                     {
-                        ModelPath = model.FilePath,
-                        OutputDirectory = _outputDir,
+                        ModelPath = activeModel.FilePath,
+                        OutputDirectory = runOutputDir,
                         EnableGPU = enableGpu,
                         ChunkSizeSeconds = chunkSize,
                         OverlapFactor = Math.Clamp((float)overlap / 16f * 0.5f, 0f, 0.5f),
@@ -565,12 +1029,13 @@ public partial class MainWindow : Window
             }
             else
             {
+                var activeModel = model!;
                 var result = await Task.Run(() =>
                 {
                     var options = new SimpleSeparationOptions
                     {
-                        ModelPath = model.FilePath,
-                        OutputDirectory = _outputDir,
+                        ModelPath = activeModel.FilePath,
+                        OutputDirectory = runOutputDir,
                         EnableGPU = enableGpu,
                         DisableNoiseReduction = disableNoise,
                         ChunkSizeSeconds = chunkSize,
@@ -588,9 +1053,9 @@ public partial class MainWindow : Window
                 // The native library writes the model's primary stem based on a filename
                 // heuristic. For instrumental models the two files end up swapped, so
                 // put them back into their correctly named files before showing them.
-                var modelBase = Path.GetFileNameWithoutExtension(model.FilePath);
+                var modelBase = Path.GetFileNameWithoutExtension(activeModel.FilePath);
                 var outputInVocals = string.Compare(modelBase, "DEFAULT", StringComparison.OrdinalIgnoreCase) >= 0;
-                var vocalsInVocalsFile = model.IsInstrumental ? !outputInVocals : outputInVocals;
+                var vocalsInVocalsFile = activeModel.IsInstrumental ? !outputInVocals : outputInVocals;
                 if (!vocalsInVocalsFile)
                     SwapFiles(result.VocalsPath, result.InstrumentalPath);
 
@@ -613,8 +1078,25 @@ public partial class MainWindow : Window
                 await LoadPeaksAsync(InstrumentalRow);
             }
 
+            var produced = AllStemRows()
+                .Where(r => !string.IsNullOrWhiteSpace(r.FilePath))
+                .Select(r => r.FilePath!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (produced.Count > 0)
+            {
+                await Task.Run(() => AudioToolkit.ApplyOutputLevels(produced));
+                foreach (var row in AllStemRows().Where(r => !string.IsNullOrWhiteSpace(r.FilePath)))
+                    await LoadPeaksAsync(row);
+            }
+
             ReadyText.Visibility = Visibility.Visible;
             ClearButton.IsEnabled = true;
+        }
+        catch (OperationCanceledException)
+        {
+            Log("separation cancelled by user");
+            ResetOutputs();
         }
         catch (Exception ex)
         {
@@ -626,10 +1108,18 @@ public partial class MainWindow : Window
         finally
         {
             _running = false;
+            _runCts?.Dispose();
+            _runCts = null;
+            StopButton.Visibility = Visibility.Collapsed;
             PrimaryButton.IsEnabled = true;
             PrimaryButton.Content = "开始分离";
-            ModelCombo.IsEnabled = true;
-            ProcessCombo.IsEnabled = true;
+            BackendCombo.IsEnabled = true;
+            WorkflowCombo.IsEnabled = !_backendMode;
+            EnsembleButton.IsEnabled = !_backendMode;
+            UpdateWorkflowUi();
+            ModelCombo.IsEnabled = !_ensembleMode;
+            ProcessCombo.IsEnabled = !_ensembleMode && !_backendMode;
+            ProgressBar.IsIndeterminate = false;
             ProgressBar.Visibility = Visibility.Hidden;
             StatusText.Visibility = Visibility.Collapsed;
 
@@ -853,9 +1343,15 @@ public partial class MainWindow : Window
 
         public string Name { get; }
         public string FilePath { get; }
-        public int StemCount => Path.GetFileName(FilePath)
-            .Contains("htdemucs", StringComparison.OrdinalIgnoreCase) ? 4 : 2;
-        public bool IsInstrumental => ModelCatalog.IsInstrumental(FilePath);
+        public Uvr6BackendModel? BackendModel { get; init; }
+        public bool IsBackend => BackendModel != null;
+        public int StemCount => IsBackend
+            ? (BackendModel!.Method == "demucs" ? 4 : 2)
+            : Path.GetFileName(FilePath).Contains("htdemucs", StringComparison.OrdinalIgnoreCase) ? 4 : 2;
+        public bool IsInstrumental => IsBackend
+            ? BackendModel!.Name.Contains("inst", StringComparison.OrdinalIgnoreCase) ||
+              BackendModel.Name.Contains("instrumental", StringComparison.OrdinalIgnoreCase)
+            : ModelCatalog.IsInstrumental(FilePath);
         public override string ToString() => Name;
     }
 }
