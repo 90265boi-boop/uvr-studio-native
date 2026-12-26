@@ -123,6 +123,32 @@ public static class ModelCatalog
             SupportedByNative = true,
             Details = "BS-Roformer-Viperx-1297 的 ONNX 核心导出（band split + transformer + mask estimator）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；模型文件位于 native\\models\\bs_roformer_1297_core.onnx。\n原始权重来自 TRvlvr/model_repo。",
         },
+
+        new("BS-Roformer Viperx 1296（原生 ONNX）", "bs_roformer_1296_core.onnx",
+            "BS-Roformer · 人声输出 · 2 音轨（原生 ONNX）", "")
+        {
+            Family = "BS-Roformer",
+            Network = "BS-Roformer",
+            Author = "Viperx（原权重）/ 本地 ONNX 导出",
+            License = "未注明（见模型仓库）",
+            UseCases = new[] { "人声" },
+            ModelType = "Vocals",
+            SupportedByNative = true,
+            Details = "BS-Roformer-Viperx-1296（model_bs_roformer_ep_368_sdr_12.9628）的 ONNX 核心导出（band split + transformer + mask estimator）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；模型文件位于模型目录的 bs_roformer_1296_core.onnx。\n原始权重来自 TRvlvr/model_repo。",
+        },
+
+        new("BS-Roformer Viperx 1053（原生 ONNX）", "bs_roformer_1053_core.onnx",
+            "BS-Roformer · 人声输出 · 2 音轨（原生 ONNX）", "")
+        {
+            Family = "BS-Roformer",
+            Network = "BS-Roformer",
+            Author = "Viperx（原权重）/ 本地 ONNX 导出",
+            License = "未注明（见模型仓库）",
+            UseCases = new[] { "人声" },
+            ModelType = "Vocals",
+            SupportedByNative = true,
+            Details = "BS-Roformer-Viperx-1053（model_bs_roformer_ep_937_sdr_10.5309，dim 384，hop 512）的 ONNX 核心导出（band split + transformer + mask estimator）。\n\nC# 实现 STFT/iSTFT、复数掩码乘法与分块重叠相加；模型文件位于模型目录的 bs_roformer_1053_core.onnx。\n原始权重来自 TRvlvr/model_repo。",
+        },
     };
 
     /// <summary>Full official UVR6 v6.0.3 model catalog merged with the native ONNX models.</summary>

@@ -34,3 +34,7 @@ native/publish/
 
 # Concept screenshots can be regenerated; curated copies live in docs/screenshots
 design/uvr-studio/qt-shots/*.png
+
+# BSRoformer export scratch
+/.export-work/
+/ref/

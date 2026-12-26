@@ -13,15 +13,21 @@ public sealed class BSRoformerSeparator : IDisposable
 {
     public const int SampleRate = 44100;
     private const int NFft = 2048;
-    private const int Hop = 441;
-    private const int FreqBins = 1025;
-    private const int ChunkSize = 176400; // 400 hops = 4 seconds
-    private const int Frames = 401;       // center-padded STFT frames for ChunkSize
-    private const int InputDim = 4100;    // 1025 freqs * 2 channels * 2 (real/imag)
+    private const int DefaultHop = 441;
+
+    // STFT framing is driven by the exported ONNX metadata ("hop_length", "frames").
+    // Older exports without metadata use the original Viperx-1297 defaults (441 hop, 401 frames).
+    private static int MaxFrames(int configured) => Math.Clamp(configured, 2, 1024);
+
+    private readonly int Hop;
+    private readonly int Frames;
+    private readonly int FreqBins = 1025;
+    private readonly int ChunkSize;       // (Frames - 1) * Hop samples
+    private readonly int InputDim = 4100; // 1025 freqs * 2 channels * 2 (real/imag)
     private const int OverlapDivisor = 2;
-    private const int Step = ChunkSize / OverlapDivisor;
-    private const int FadeSize = ChunkSize / 10;
-    private const int Border = ChunkSize - Step;
+    private readonly int Step;
+    private readonly int FadeSize;
+    private readonly int Border;
 
     private readonly InferenceSession _session;
     private readonly string _inputName;
@@ -45,6 +51,19 @@ public sealed class BSRoformerSeparator : IDisposable
         _session = new InferenceSession(modelPath, options);
         _inputName = _session.InputMetadata.Keys.First();
         _outputName = _session.OutputMetadata.Keys.First();
+
+        var meta = _session.ModelMetadata?.CustomMetadataMap;
+        Hop = meta != null && meta.TryGetValue("hop_length", out var hopText) && int.TryParse(hopText, out var hop) && hop > 0
+            ? hop
+            : DefaultHop;
+        Frames = meta != null && meta.TryGetValue("frames", out var framesText) && int.TryParse(framesText, out var frames) && frames > 1
+            ? MaxFrames(frames)
+            : 401;
+        ChunkSize = (Frames - 1) * Hop;
+        Step = ChunkSize / OverlapDivisor;
+        FadeSize = ChunkSize / 10;
+        Border = ChunkSize - Step;
+
         _hann = new float[NFft];
         for (var i = 0; i < NFft; i++)
             _hann[i] = (float)(0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / NFft));

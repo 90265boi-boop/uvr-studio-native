@@ -20,7 +20,7 @@
 - 2-stem MDX-Net ONNX：人声 / 伴奏
 - 4-stem HTDemucs ONNX：人声 / 鼓 / 贝斯 / 其他
 - 工作流切换：单模型分离 / Ensemble 多模型加权合并（权重 1–10）
-- 下载中心：按官方四列布局提供模型系列、用途、排序方式、搜索；收录官方 v6.0.3 全部 171 个模型并合并原生 ONNX 模型（共 182 项）；原生不支持的架构点击时弹出原因提示；支持“显示已安装的模型”“查看详情”、导入本地 ONNX、从 URL 安装
+- 下载中心：按官方四列布局提供模型系列、用途、排序方式、搜索；收录官方 v6.0.3 全部 171 个模型并合并原生 ONNX 模型（共 181 项）；原生不支持的架构点击时弹出原因提示；支持“显示已安装的模型”“查看详情”、导入本地 ONNX、从 URL 安装
 - 音频工具：手动合奏（加权混合）、变速不变调（WSOLA）、变调（可选保持时长）
 - 完整设置指南：按 UVR6 v6.0.3 的 Settings Guide 采纳全部页面和官方 256 个设置键、选项与默认值（General、VR、MDX、Roformer、Demucs、Ensemble、Secondary、Pre-process、Align、Time & Pitch、其他工具等）；支持搜索、分页重置、未接入引擎提示
 - 主界面体验优化：Ensemble 模式隐藏单模型选择、去除假下拉与占位波形、新增停止按钮（官方后端可取消）、可访问性名称、官方后端路径可在设置指南配置
@@ -29,7 +29,8 @@
 > BS-Roformer 原生推理当前使用 ONNX Runtime CPU，模型较大、速度较慢；SubRoformer 的波形子带前端尚未移植，继续使用官方 UVR6 Python 后端运行。
 - 输出电平设置已接入实际输出：归一化（Linked / Per Stem）、采样峰值限幅器；并同步当前工作流/音频工具选择
 - 处理方式、分块长度、重叠、GPU 加速、仅人声/仅伴奏、试听模式（时长可配置）、降噪
-- 原生 ONNX 新架构：BS-Roformer（Viperx-1297）已支持原生 C# STFT/iSTFT + ONNX 推理，模型文件放在 `native\models\bs_roformer_1297_core.onnx`，在主界面“处理方式”选择“BS-Roformer（原生 ONNX）”使用
+- 原生 ONNX 新架构：BS-Roformer（Viperx-1297 / 1296 / 1053）已支持原生 C# STFT/iSTFT + ONNX 推理，模型文件为 `bs_roformer_{1297,1296,1053}_core.onnx`（放在软件目录的 `models` 文件夹），在主界面“处理方式”选择“BS-Roformer（原生 ONNX）”使用；1053 使用 hop 512，由 ONNX 元数据自动识别
+- BS-Roformer ONNX 导出脚本：`native/tools/roformer-export/export_bs_roformer.py`（读取 UVR 的 ckpt + yaml，导出 band split + transformer + mask estimator 核心图）
 - 原生命令行 CLI：`list-models`、`separate`（单模型/Ensemble）、`mix`、`stretch`、`pitch`
 - 官方 UVR6 Python 后端：主界面“推理后端”可切换到官方 `UVR_CLI.exe`；支持已安装的 VR / MDX-Net（含 Roformer、MDX23C 等）/ Demucs 模型；下载中心不支持的原生模型会提示并可直接打开官方 UVR6 下载
 - 真实波形、播放、输出目录、模型目录设置
