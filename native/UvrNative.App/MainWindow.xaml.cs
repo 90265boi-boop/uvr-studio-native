@@ -638,7 +638,7 @@ public partial class MainWindow : Window
             if (latestVersion <= currentVersion) return;
 
             UpdateText.Text = $"发现新版本 {release.Tag}";
-            UpdateButton.Tag = release.Url;
+            UpdateButton.Tag = release;
             UpdateBanner.Visibility = Visibility.Visible;
         }
         catch (Exception ex)
@@ -647,10 +647,35 @@ public partial class MainWindow : Window
         }
     }
 
-    private void UpdateButton_Click(object sender, RoutedEventArgs e)
+    private async void UpdateButton_Click(object sender, RoutedEventArgs e)
     {
-        if (UpdateButton.Tag is string url)
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        if (UpdateButton.Tag is not UpdateRelease release) return;
+        if (!release.HasInstaller)
+        {
+            Process.Start(new ProcessStartInfo(release.PageUrl) { UseShellExecute = true });
+            return;
+        }
+
+        var answer = MessageBox.Show(this,
+            $"下载并安装新版本 {release.Tag}？\n\n当前版本 v{AppInfo.Version}。\n安装程序会在后台替换程序文件（保留 models 和 settings.json），完成后自动重新启动 UVR Studio。",
+            "软件更新", MessageBoxButton.YesNo, MessageBoxImage.Information);
+        if (answer != MessageBoxResult.Yes) return;
+
+        UpdateButton.IsEnabled = false;
+        UpdateText.Text = $"正在下载 {release.Tag}…";
+        try
+        {
+            var progress = new Progress<double>(p => UpdateText.Text = $"正在下载 {release.Tag}… {p:0}%");
+            await UpdateService.StartInAppUpdateAsync(release, AppContext.BaseDirectory, progress);
+            UpdateText.Text = $"正在安装 {release.Tag}…";
+            Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            UpdateButton.IsEnabled = true;
+            UpdateText.Text = $"更新失败：{ex.Message}";
+            MessageBox.Show(this, $"更新失败：\n{ex.Message}", "软件更新", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private void DismissUpdate_Click(object sender, RoutedEventArgs e) => UpdateBanner.Visibility = Visibility.Collapsed;

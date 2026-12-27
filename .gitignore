@@ -38,3 +38,6 @@ design/uvr-studio/qt-shots/*.png
 # BSRoformer export scratch
 /.export-work/
 /ref/
+
+# Installer build payload
+/native/UvrStudio.Setup/payload.zip

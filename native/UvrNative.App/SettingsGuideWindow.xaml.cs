@@ -491,13 +491,35 @@ public partial class SettingsGuideWindow : Window
             if (isNewer)
             {
                 StatusText.Text = $"发现新版本 {release.Tag}";
-                var answer = MessageBox.Show(this,
-                    $"发现新版本 {release.Tag}（当前版本 v{AppInfo.Version}）。\n\n是否打开 GitHub Release 页面下载便携包？",
-                    "检查更新", MessageBoxButton.YesNo, MessageBoxImage.Information);
-                if (answer == MessageBoxResult.Yes)
+                if (release.HasInstaller)
                 {
-                    Process.Start(new ProcessStartInfo(release.Url) { UseShellExecute = true });
-                    StatusText.Text = $"已在浏览器打开发布页面：{release.Tag}";
+                    var answer = MessageBox.Show(this,
+                        $"发现新版本 {release.Tag}（当前版本 v{AppInfo.Version}）。\n\n是(Y)：立即下载安装包并应用内更新（完成后自动重启，保留 models 与 settings.json）\n否(N)：打开 GitHub Release 页面手动下载\n取消：暂不更新",
+                        "检查更新", MessageBoxButton.YesNoCancel, MessageBoxImage.Information);
+                    if (answer == MessageBoxResult.Yes)
+                    {
+                        var progress = new Progress<double>(p => StatusText.Text = $"正在下载 {release.Tag}… {p:0}%");
+                        await UpdateService.StartInAppUpdateAsync(release, AppContext.BaseDirectory, progress);
+                        StatusText.Text = $"正在安装 {release.Tag}…";
+                        Application.Current.Shutdown();
+                        return;
+                    }
+                    if (answer == MessageBoxResult.No)
+                    {
+                        Process.Start(new ProcessStartInfo(release.PageUrl) { UseShellExecute = true });
+                        StatusText.Text = $"已在浏览器打开发布页面：{release.Tag}";
+                    }
+                }
+                else
+                {
+                    var answer = MessageBox.Show(this,
+                        $"发现新版本 {release.Tag}（当前版本 v{AppInfo.Version}）。\n\n该版本没有提供 .exe 安装包，是否打开 GitHub Release 页面下载便携包？",
+                        "检查更新", MessageBoxButton.YesNo, MessageBoxImage.Information);
+                    if (answer == MessageBoxResult.Yes)
+                    {
+                        Process.Start(new ProcessStartInfo(release.PageUrl) { UseShellExecute = true });
+                        StatusText.Text = $"已在浏览器打开发布页面：{release.Tag}";
+                    }
                 }
             }
             else

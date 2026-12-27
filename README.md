@@ -36,7 +36,8 @@
 - 原生命令行 CLI：`list-models`、`separate`（单模型/Ensemble）、`mix`、`stretch`、`pitch`
 - 官方 UVR6 Python 后端：主界面“推理后端”可切换到官方 `UVR_CLI.exe`；支持已安装的 VR / MDX-Net（含 Roformer、MDX23C 等）/ Demucs 模型；下载中心不支持的原生模型会提示并可直接打开官方 UVR6 下载
 - 真实波形、播放、输出目录、模型目录设置
-- 启动时检查 GitHub Releases，有新版本在软件内提示
+- 启动时检查 GitHub Releases，有新版本在软件内提示；主界面更新条和设置窗口的“检查更新”按钮可直接下载 Setup 安装包、静默覆盖安装并自动重启（保留 models 与 settings.json）
+- 提供两种发布包：便携版 `UVR-Studio-portable-win64.zip` 与安装版 `UVR-Studio-Setup-<版本>.exe`（安装到当前用户目录、创建开始菜单/桌面快捷方式、写入卸载信息，支持覆盖升级与干净卸载）
 
 ## 截图
 
@@ -93,7 +94,7 @@ docs/screenshots/       # README 截图
 
 ## UVR6 v6.0.3 对齐进展
 
-当前版本 v0.7.2 参考 UVR6 v6.0.3 完成了核心工作流与设置体系：
+当前版本 v0.7.3 参考 UVR6 v6.0.3 完成了核心工作流与设置体系：
 
 - ✅ Ensemble 模式与模型权重（加权平均）
 - ✅ 下载中心搜索、分类筛选、本地导入、链接安装
